@@ -9,12 +9,97 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **A list of every script** in [scripts/README.md](scripts/README.md): one line that says what each is for, also for the checks, deploys and releases, which the page left out. A test keeps the template's list complete; it is skipped in an adopted copy.
+
+  **When adopting:** nothing to do.
+
 ### Changed
 
 - **Tools and images are up to date:** osv-scanner 2.8.1, squawk 2.76.0, Schemathesis 4.36.5, cloudflared 2026.12.2, the newest `debian:13-slim` and `postgres:16-alpine`, and patch versions of the frontends' packages. `docker-compose.yml` now names its database image by digest too.
+
+### Fixed
+
+- **The kind tests check an image copied out of the node by its content, not only by its size:** `docker load` ended with "unexpected EOF" on a file of the right size. A broken export or a failed load is made again, up to three times, and the output says which of the two it was.
+
+  **When adopting:** nothing to do.
+
+## [8.1.1] — 2027-01-02
+
+### Added
+
+- **`make docs-style-check`**: markdownlint over the Markdown pages (`.markdownlint-cli2.jsonc`), in a container pinned by digest, and the CI job `docs-style` that runs it. The pages are laid out as it asks. It also groups the wiki's index by task and shortens pages that repeated others.
+
+  **When adopting:** run `make docs-style-check` (needs Docker); a page of your own may need its layout repaired.
+
+- **A guide for a cluster you already have** ([wiki/bring-your-own-cluster.md](wiki/bring-your-own-cluster.md)): from a cluster that meets the requirements to an app that answers, with Argo CD in the cluster or with GitHub deploying by kubeconfig. It also says how to turn on the chart's alerts and send them to a person (Telegram as the example). GKE stays the only fully supported way. The DAST and WAF runbook no longer calls OpenShift the target.
+
+  **When adopting:** nothing to do.
+
+### Fixed
+
+- **Three critical alerts that could never fire** (`BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown`): they read a series that kube-state-metrics does not export by default. With `app-lib` 1.0.2 they read the replicas of the Deployments and of the database's StatefulSet.
+
+  **When adopting:** with `gmp`, re-apply the bootstrap so that the cluster gets the new rules. A workload you keep at 0 replicas on purpose now raises the alert.
+
+### Security
+
+- **Fixed versions of four packages in both frontends' locks:** `ws`, `js-yaml`, `minimatch` and `@isaacs/nonrecursive-glob-match`, with ten advisories from 30 and 31 December 2026, five of them high. They come in
+  through the build and test tools. `@redocly/openapi-core` is updated with them, because its old release asks for the vulnerable `js-yaml`.
+
+  **When adopting:** take the two `pnpm-lock.yaml` files, or run `pnpm update --depth Infinity` for these packages.
+
+- **An exception for an advisory without a fix** (`GHSA-fjhj-hvgg-j937`, `otlptrace` in the Astro frontend's server): the package only starts when the server is set to send metrics or traces, and its configuration sets neither. The entry stands in `infra/security/config.yaml` and goes when a fixed version is out.
+
+  **When adopting:** if you switch on metrics or traces in that server, remove the entry.
+
+- **Scorecard reports on main and does not block, until 31 January 2027.** It counts advisories without a fixed version and reads no exceptions, so main could not deploy or release. The override is in `.github/gate-overrides.yaml` and ends by itself; [ADR-0054](wiki/adr/0054-scorecard-reports-until-the-end-of-january.md) has the reasons.
+
+  **When adopting:** delete `.github/gate-overrides.yaml` if your main passes Scorecard without it.
+
+## [8.1.0] — 2026-12-29
+
+### Added
+
+- **`make kind-deploy KIND_FRONTEND=none` deploys the API alone** (`scripts/kind-deploy.sh --frontend none`): no frontend image is built or loaded and no frontend Pod runs.
+
+- **What a cluster must offer, and a check for it** ([wiki/cluster-requirements.md](wiki/cluster-requirements.md)). `make cluster-check` reads the cluster of the current context and says `ok`, `missing` or `not tested` for each row. `make cluster-probe` asks, tries the network rules with two Pods in a namespace of its own, and removes it. **When adopting:** nothing to do.
+
+- **Kubeconfig mode checks and masks its credential** ([wiki/platform-setup.md](wiki/platform-setup.md#kubeconfig-mode)). Only a kubeconfig with one cluster, one context and a token is taken. The server, its host and addresses, the token and the certificate are masked before any tool reads it, and every job that logs in removes the file. `scripts/github-settings.sh --drift` makes and checks the environments `drift-<env>`.
+
+  **When adopting:** with `DEPLOY_MODE=gke`, nothing to do. With `DEPLOY_MODE=kubeconfig`: replace a `KUBECONFIG_B64` that holds a client certificate, a password or a plugin by one with a ServiceAccount token, before the next deploy, which would fail. Previews are now refused in this mode: use `gke` mode for the `preview` environment or set `PREVIEWS_ENABLED` to anything but `true`, and remove previews that exist by hand. Delete a `KUBECONFIG_B64` on the environment `preview` and revoke its account: any pull request from the repository could read it. With the live-drift check on, set up `DRIFT_KUBECONFIG_B64` in the order of the guide.
+
+### Changed
+
+- **The live-drift check honours `DEPLOY_MODE`.** With `kubeconfig` on `drift-<env>` it logs in with `DRIFT_KUBECONFIG_B64`, a read-only credential of its own; before, it always used Google. **When adopting:** nothing to do with `gke`. A repository-wide `DEPLOY_MODE=kubeconfig` now reaches the drift check: an environment without `DRIFT_KUBECONFIG_B64` is skipped, with a notice.
+
+- **`AGENTS.md` speaks to a project and to the template by the task.** What counts only for a change to the template is in `agent/changing-the-template.md`; the history of the frozen scripts' edits is in this file only. One way to install the skills is left (copy the folder into `.claude/skills/`), and `quality-gates` covers the static frontend and a project without a frontend. **When adopting:** if you changed `AGENTS.md`, `CLAUDE.md` or `agent/`, the upgrade can conflict there: take the template's text and add your own lines again.
+
+- **What must exist before the first deploy is one list** ([Platform setup](wiki/platform-setup.md#what-must-exist-before-the-first-deploy)). **When adopting:** nothing to do.
+
+- **The leftover check accepts the placeholder host where the deploy composes it:** in `edge.hosts` and comments of the template's values files. A project that commits no real domain can leave `DOMAIN` at its placeholder. **When adopting:** nothing to do.
+
+- **`make k8s-deploy` and `make k8s-apply` ask before they write to a cluster that is not local.** The question names the context and the environment. Declined, nothing changes (exit 1). `scripts/e2e.sh` takes `-y`/`--yes`.
+
+  **When adopting:** a job or script without a terminal that runs `scripts/k8s-env.sh apply` or `scripts/e2e.sh deploy` against a remote cluster now stops with exit 2. Add `--yes`, or set `LIB_ASSUME_YES=true`. The deploy workflows do not use these scripts.
+
+- **The shared CI is v1.5.0: an unsigned chart library blocks the merge in every profile.** The check is a gate of its own, `chart-libraries`, which no profile or override relaxes. Before, a project with `profile: lite` only got a warning.
+
+  **When adopting:** with `profile: lite`, a chart that depends on a chart from `https://` or `file://` now stops every pull request. Release that chart with the shared CI's chart release, or leave it out ("Use a chart library" in the README of the shared CI's `docs/`).
+
 - **The static server's Go modules are up to date** (`frontend-astro/server/go.mod`, indirect modules only). `whatwg-url` now comes under its new module path, so `renovate.json5` no longer holds back its old one.
 
 ### Fixed
+
+- **A long error of a tool is cut between words** (`deploy-env.sh`, `drift.py`). A cut inside a server's address left a part that GitHub's mask did not cover. **When adopting:** nothing to do.
+- **A private repository gets no images and no chart** ([wiki/platform-setup.md](wiki/platform-setup.md#what-a-private-repository-needs)): the guide said it only lost its attestations. **When adopting:** nothing to do.
+
+- **`k8s-env.sh` and `rebuild-and-roll.sh` stay on the cluster they asked about.** When the current context changed while the question waited, the writes went to the new one. **When adopting:** nothing to do.
+
+- **`make check` without `uv` names `uv`,** not a package missing from `uv.lock`.
+
+- **A project without a frontend (`frontend.kind: none`) passes the template's own tests.** Tests about a frontend now ask for it, instead of reading it from the project's values files.
 
 - **Renovate writes a version and an image digest the way the files hold them.** A `github:` tool of `mise.toml` came with the `v` of its release tag, and an image of `charts/app/values.yaml` got the digest into `tag:` as well as `digest:`. Both made the weekly pull request red.
 
@@ -797,7 +882,7 @@ holds it). [Template upgrades](./wiki/template-upgrades.md) says how to bring a 
 - **The run_args tests no longer skip.** `tests/scripts/test_container_matrix.py` generated impossible flag and form pairs and skipped them; it now generates only the valid ones, so a skip is a signal again.
 - **The `/docs` CSP reports violations when CSP reporting is on.** With `CSP_REPORT_ENABLED` the backend's docs page and init script carry the same `report-uri`, `report-to` and `Reporting-Endpoints` as the frontend's pages; off, nothing changes. See [Security](./wiki/security.md#csp-violation-reports).
 - **Frontend test quality gates.** `npm run typecheck` now also type-checks the tests, test helpers and Playwright specs (`tsconfig.test.json`; 27 errors fixed, one of them an `Error` boundary test that built the component instead of an error), and runs `next typegen` first, so `next-env.d.ts` is generated and no longer committed. `@vitest/coverage-v8` is declared at vitest's version. The coverage thresholds (80% lines, functions and statements, 70% branches, unchanged) are now enforced: CI's `integration` job runs the whole Vitest suite once with coverage (`npm run test:coverage`, one measurement over every test file; the duplicate threshold block in the integration config is gone) and blocks on them, with new tests for the 404 and global-error pages, the items page, the root layout and the item list's edit, delete, retry and pagination paths. The smoke test for static assets fetches a real script chunk and checks its type and immutable `Cache-Control`; the header-set helper tests run in `make test`.
-- **The release OpenVEX no longer claims `not_affected` for fixable findings.** `generate-vex.sh` marked every Grype match with an upstream fix `not_affected` / `fixed_version`, although the shipped image still contained the vulnerable version. Every Grype finding (`matches` and `ignoredMatches`) is now `affected` with an `action_statement`; `not_affected` comes only from the reviewed list `infra/security/local/vex-not-affected.json` (justification, impact statement, review and expiry dates; expired entries are ignored with a warning, malformed ones fail the job). A one-time, owner-approved edit to a frozen script. No release had been published. See [Vulnerability management](./wiki/vulnerability-management.md#the-releases-openvex).
+- **The release OpenVEX no longer claims `not_affected` for fixable findings.** `generate-vex.sh` marked every Grype match with an upstream fix `not_affected` / `fixed_version`, although the shipped image still contained the vulnerable version. Every Grype finding (`matches` and `ignoredMatches`) is now `affected` with an `action_statement`; `not_affected` comes only from the reviewed list `infra/security/local/vex-not-affected.json` (justification, impact statement, review and expiry dates; expired entries are ignored with a warning, malformed ones fail the job). A one-time, owner-approved edit to a frozen script. No release had been published. See [Vulnerability management](./wiki/vulnerability-management.md#the-releases-openvex). The script now passes the scanner-derived JSON to jq through files, not arguments: a large report exceeded the argument limit.
 
 ### Added
 - **An optional `api` host, `EDGE_API_HOST`**: empty (the default) is none, `true` composes `<service>-api[-<env>].<EDGE_DOMAIN>`, one DNS label composes `<label>.<EDGE_DOMAIN>`; it serves `/api` only ([Cloudflare setup, the `api` host](./wiki/cloudflare-setup.md#95-optional-the-api-host)). **Nothing to do when adopting.**

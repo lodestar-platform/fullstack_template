@@ -44,6 +44,7 @@ should be **retired**, not stacked. The sections below mark each overlap accordi
 | **Malicious / typosquat** | **OSV-Scanner** (`osv` leg) | manifests | OSV `MAL-*` | **known-bad list** |
 
 Two observations drive everything below:
+
 1. **Known-CVE SCA is covered four ways** (Grype, pip-audit, npm-audit, the built-in dependency scanning),
    split by ecosystem and target, with the fragmented-schema cost the sources warn
    about. That is the main place to *consolidate*.
@@ -65,6 +66,7 @@ Two observations drive everything below:
 | 3 Provenance | cosign + GitHub attestations *(delivered: the shared build)* | signing / digest-pin | image | integrity | hard |
 
 The two *intentional* overlaps are both justified:
+
 - **Grype ↔ OSV-Scanner** — same concern (CVE), but Grype scans the *built image*
   (runtime truth) while OSV-Scanner scans *lockfiles/source* (pre-build, pull request feedback)
   from OSV.dev. Different target + data source = complementary, per both sources.
@@ -81,6 +83,7 @@ then no network); JSON/SARIF/JUnit output; **single static binary
 with release checksums**.
 
 **Why it earns its place (this reverses the prior "not adopted" call):**
+
 - **Consolidation.** It is *one* multi-language lockfile scanner (npm, PyPI, Go,
   crates, Ruby…) — it can **absorb pip-audit + npm-audit (+ optionally the built-in
   dependency scanning)** into a single deterministic pass, directly addressing the
@@ -154,6 +157,7 @@ wasteful overlaps are retired rather than stacked.
 
 > **Adoption outcome (resolved).** Option A was adopted and the §6 verify-on-adopt
 > flags were closed. The retire list resolved **asymmetrically**:
+>
 > - **npm-audit → retired.** OSV-Scanner reads this repo's `frontend-nextjs/pnpm-lock.yaml`,
 >   so npm known-CVE SCA is now the `osv` leg (`scan-osv.sh`, single source for
 >   CI + `devsec.sh osv`).

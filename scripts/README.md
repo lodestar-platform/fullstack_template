@@ -9,9 +9,7 @@ same conventions so they compose into a predictable workflow.
 > They favour clear output and safety (dry-runs, confirmations, no leaked
 > secrets) over raw speed.
 >
-> The CI helpers in `scripts/ci/` are documented with the jobs that run them
-> ([CI/CD](../wiki/ci-cd.md)); the toolchain scripts (`tools.sh`, `pins-refresh.sh`)
-> with the pins ([Getting started](../wiki/getting-started.md), `mise.toml`, `tools/pins.tsv`).
+> What every other script is for (checks, deploys, releases): [the second list](#every-other-script).
 
 ---
 
@@ -21,6 +19,7 @@ same conventions so they compose into a predictable workflow.
 | --- | --- |
 | [`rebuild-and-roll.sh`](#rebuild-and-rollsh) | Build each image, verify it, roll the workload, health-check it |
 | [`e2e.sh`](#e2esh) | Deploy + verify the whole stack end-to-end (the "did it actually come up?" gate) |
+| [`cluster-check.sh`](#cluster-checksh) | Does the cluster offer what the chart needs? |
 | [`k8s-env.sh`](#k8s-envsh) | Apply / delete / status / wait for a whole Helm environment (release) |
 | [`k8s-bootstrap.sh`](#k8s-bootstrapsh) | Render the one-time admin bootstrap of an environment (namespaces, quota, deployer RBAC) |
 | [`kind-up.sh`, `kind-deploy.sh`](#kind-upsh-and-kind-deploysh) | The local kind cluster `fst`, and the kind job's deploy-and-test sequence |
@@ -116,6 +115,7 @@ services:
 ## The scripts
 
 ### `rebuild-and-roll.sh`
+
 The core deploy loop. For every service in `services.yaml`: **build** the image
 into the node daemon → **verify** the fix is baked in → **rollout restart** the
 workload → **health-check** a fresh pod from inside. A failure on one service is
@@ -149,7 +149,20 @@ left out. The names in `services.yaml` reach kubectl as arguments, never through
 `--env` reads the namespace **and** the image tag (`images[].newTag`) from the
 chart's values file (`values.<env>.yaml`). Explicit `--namespace` / `--tag` still win.
 
+### `cluster-check.sh`
+
+One line for each row of [What a cluster must offer](../wiki/cluster-requirements.md), for the current
+context: `ok`, `missing` or `not tested`. It only reads. `probe` asks first, tries the network rules with
+two Pods in a namespace of its own, removes it, and prints the same table. Exit 0 only when every needed
+row is `ok`.
+
+```bash
+./scripts/cluster-check.sh --values charts/app/values.prod.yaml
+./scripts/cluster-check.sh probe --values charts/app/values.prod.yaml
+```
+
 ### `k8s-env.sh`
+
 Lifecycle for a whole environment — one command instead of a runbook's worth of
 `kubectl`. `apply` first applies the admin bootstrap ([`k8s-bootstrap.sh`](#k8s-bootstrapsh): both
 namespaces, quota, LimitRange, deployer RBAC; it needs admin rights), then runs `helm upgrade --install`
@@ -159,7 +172,7 @@ On an existing release, `apply` first stops if the upgrade would drop or rename 
 `delete` uninstalls the release (it asks you to type `k8s-delete`; the second `delete` line below runs it unattended); `status` / `wait` inspect or block on readiness.
 
 ```bash
-./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready
+./scripts/k8s-env.sh apply --env dev          # helm upgrade --install → wait Ready (asks first on a context that is not local; --yes skips it)
 ./scripts/k8s-env.sh apply --env dev --no-wait
 ./scripts/k8s-env.sh status --env prod
 ./scripts/k8s-env.sh wait  --env dev --only backend
@@ -174,12 +187,13 @@ LIB_BREAK_GLASS=k8s-delete ./scripts/k8s-env.sh delete --env dev
 > `--values` instead, for example `sops exec-file FILE 'scripts/k8s-env.sh apply --env dev --values {}'`.
 > The banner and the `delete` question name the kube context. A `services.yaml` that cannot be read is an error with the
 > parser's reason, and `status` puts `DEPLOY_REQUEST_TIMEOUT_SECONDS` on its short reads.
-
+>
 > Secrets and the migration are **owned by the chart** — `apply` injects nothing by hand.
-> App + db-credentials secrets render from `values.<env>.yaml`; every release
+> The app and db-credentials Secrets are the chart's (where each environment's values come from: below, `e2e.sh`); every release
 > revision creates its own migration Job (`<fullname>-migrate-r<revision>`, kept 24 hours, not a Helm hook).
 
 ### `k8s-bootstrap.sh`
+
 Renders the **one-time admin bootstrap** of one environment to stdout and never contacts a cluster: the
 app namespace (and, with the in-cluster database, the `-db` one) on the restricted Pod Security profile,
 the app namespace's ResourceQuota and LimitRange, and in each namespace a `default-deny` NetworkPolicy
@@ -197,6 +211,7 @@ banner and step table on stderr (a `--chart-set` value shows as `KEY=***`), and 
 ```
 
 ### `kind-up.sh` and `kind-deploy.sh`
+
 `kind-up.sh` creates, reuses or (`--delete`) deletes the local kind cluster **`fst`**, always with
 `--name fst` and the kubeconfig `.local/kind/kubeconfig`, on a node image pinned in
 `tools/kind-nodes.tsv` (`--node floor|newest`). `kind-deploy.sh` is the kind job's sequence, the one CI
@@ -213,6 +228,7 @@ make kind-up && make kind-deploy KIND_BASE=origin/main && make kind-down   # KIN
 ```
 
 ### `e2e.sh`
+
 The **"did the whole thing actually come up correctly?"** gate — one command that
 stands up the environment *and* proves it is healthy in-cluster, instead of pasting
 a dozen `kubectl` diagnostics. It answers what `k8s-env.sh apply` (only waits for
@@ -253,9 +269,9 @@ hold no Secret value.
 1. Delegates the apply to `k8s-env.sh apply --env <env>` (`helm upgrade --install` against the chart).
    `k8s-env.sh` applies the bootstrap first, which creates **both** namespaces (app + `<app>-db`); the
    chart creates none.
-2. **Secrets render from the values file** — the app Secret and the `…-db-credentials` secret come from
-   `values.<env>.yaml` (dev/local defaults match the bundled Postgres init creds; `qa`/`prod` leave
-   them empty for a managed DB + sealed/ESO/SOPS). Nothing is injected by hand, nothing committed.
+2. **Secrets are rendered by the chart** — for `local`, `values.local.yaml` holds no password: pass yours with
+   `--values` (`charts/app/values.secret.yaml.example`). dev, qa and prod take the app Secret from the External
+   Secrets Operator. Nothing is injected by hand, nothing committed.
 3. Every release revision creates its own migration Job (not a Helm hook); `verify` waits for the newest one.
 4. Runs the `verify` sweep and prints a verdict summary.
 
@@ -263,17 +279,8 @@ hold no Secret value.
 runs Postgres as non-root (UID 999), mounts the app Secret as files (`SECRETS_DIR`), and renders with no
 template errors. `--dry-run` prints the mutating commands and skips the live-cluster `verify`.
 
-Local-dev secret defaults (override with env vars; they match the bundled dev
-PostgreSQL init creds and what `values.<env>.yaml` supplies):
-
-| Var | Default | Secret / key |
-| --- | --- | --- |
-| `DEV_DB_USER` | `app` | db-credentials / `username` |
-| `DEV_DB_PASSWORD` | `devpassword` | db-credentials / `password` |
-| `DEV_DB_NAME` | `service_template` | db-credentials / `database` |
-| `DEV_DB_HOST` / `DEV_DB_PORT` | `<fullname>-postgresql` / `5432` | backend/migration `DB_HOST` and `DB_PORT` |
-
 ### `port-forward.sh`
+
 Opens `kubectl port-forward` tunnels to every service and **kills them all on
 exit / Ctrl-C** — no orphaned forwards holding a local port. Waits for each
 tunnel to accept connections before returning (so a follow-on script doesn't
@@ -290,6 +297,7 @@ own error line, stops the tunnels already started and exits 1
 ```
 
 ### `logs.sh`
+
 Aggregate the last N lines of every service (each line prefixed with the service
 key), or `-f` to live-tail them all concurrently in one stream.
 
@@ -300,6 +308,7 @@ key), or `-f` to live-tail them all concurrently in one stream.
 ```
 
 ### `secrets.sh`
+
 Create a `generic` Secret, or change and add keys in it, from a `.env` or
 `--key KEY=VALUE` pairs (a `--key` value beats the file's), or inspect/delete
 one. Nothing of a value is shown (a key reads `KEY -> ****`) and values reach kubectl on
@@ -331,6 +340,7 @@ LIB_BREAK_GLASS=secrets-delete ./scripts/secrets.sh delete --env dev
 ```
 
 ### `db-backup.sh`
+
 Takes an on-demand PostgreSQL backup the way the scheduled CronJob does, then
 copies the dump off the backup PVC. Since `kubectl cp` can't reach a *completed*
 pod, it attaches a short-lived "fetch" pod to the same PVC, copies the file, and
@@ -366,6 +376,7 @@ Ctrl-C (exit 130) and TERM (exit 143) run the normal clean-up (`--no-cleanup` ke
 and remove the temporary copy of a dump.
 
 ### `smoke-test.sh`
+
 Exercises the live HTTP surface like a real client and reports pass/fail per
 check — the "did it actually deploy and is it serving?" gate. Emits text, JSON,
 or JUnit (for CI). Exit code is non-zero on any failure. `-t SECS` limits each request, for the
@@ -394,6 +405,7 @@ and the report names curl's own exit code and message (`curl exit 7: Failed to c
 status. Quotes, `<`, `&` and control characters in a response are escaped in the JSON and JUnit reports.
 
 ### `certs-local.sh`
+
 Gives the local stack real HTTPS using a cert-manager `selfsigned`
 ClusterIssuer that the script renders itself. Applies the issuer, reads the **chart's `values.<env>.yaml`** Ingress
 TLS `secretName` + hosts, creates a matching Certificate, and waits for the secret.
@@ -438,6 +450,135 @@ carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 > **The `k8s/` Kustomize tree was removed** — the operational
 > surface is fully Helm-driven and no longer reads it. The tree survives in git
 > history if the manifests ever need to be recovered.
+
+---
+
+## Every other script
+
+The scripts above work on a cluster. These do the rest; most run through `make` ([the targets](../wiki/make-targets.md)) or in CI
+([the jobs](../wiki/ci-cd.md)). Each file starts with its usage. The security scanners have [their own page](../infra/security/local/README.md).
+
+### For the project
+
+| Script | What it is for |
+| --- | --- |
+| [`tools.sh`](tools.sh) | installs the pinned tools |
+| [`pins-refresh.sh`](pins-refresh.sh) | checks or refreshes the pinned checksums |
+| [`pins_refresh.py`](pins_refresh.py) | the work of `pins-refresh.sh` |
+| [`ci-replay.sh`](ci-replay.sh) | says which CI jobs a pull request starts, and runs one here |
+| [`renovate-local.sh`](renovate-local.sh) | shows what Renovate would propose |
+| [`github-settings.sh`](github-settings.sh) | the repository settings as code; a dry run unless told otherwise |
+| [`render-admission-policy.sh`](render-admission-policy.sh) | prints the admission policies for your repository |
+| [`gen_env_docs.py`](gen_env_docs.py) | writes the list of environment variables in the wiki |
+| [`swagger-ui-sri.sh`](swagger-ui-sri.sh) | prints the integrity hashes of a Swagger UI release |
+| [`chart_schema.py`](chart_schema.py) | writes the schemas of the chart |
+| [`check_thin_chart.py`](check_thin_chart.py) | checks that the chart only uses its library |
+| [`skeleton.sh`](skeleton.sh) | the start of a new script ([how to write one](../wiki/scripts.md)) |
+| [`infra/adapt/adopt.sh`](../infra/adapt/adopt.sh) | makes this template your project |
+| [`infra/adapt/adopt_stamp.py`](../infra/adapt/adopt_stamp.py) | the work of `adopt.sh` |
+| [`infra/adapt/upgrade-merge.sh`](../infra/adapt/upgrade-merge.sh) | prepares the merge of a later template release |
+| [`infra/runtime/entrypoint.sh`](../infra/runtime/entrypoint.sh) | starts the app, in a container and on your computer |
+
+### Checks
+
+A red check names its script.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/tasks.sh`](ci/tasks.sh) | runs the project's own jobs, such as `make ci-lint` |
+| [`ci/changes.sh`](ci/changes.sh) | which jobs a pull request starts |
+| [`ci/hadolint.sh`](ci/hadolint.sh) | Dockerfiles |
+| [`ci/shell-lint.sh`](ci/shell-lint.sh) | shell scripts |
+| [`ci/docs_shell_lint.py`](ci/docs_shell_lint.py) | commands in the guides paste safely |
+| [`ci/squawk.sh`](ci/squawk.sh) | the SQL of the migrations |
+| [`ci/oasdiff.sh`](ci/oasdiff.sh) | breaking changes of the API |
+| [`ci/check-secrets.sh`](ci/check-secrets.sh) | real values in Secret templates |
+| [`ci/check_secrets.py`](ci/check_secrets.py) | the work of `check-secrets.sh` |
+| [`ci/check-placeholder-leftovers.sh`](ci/check-placeholder-leftovers.sh) | leftovers of the template in an adopted project |
+| [`ci/check-pnpm-version.mjs`](ci/check-pnpm-version.mjs) | the pnpm in use is the pinned one |
+| [`ci/nested-actions-check.sh`](ci/nested-actions-check.sh) | actions called by actions are allowed |
+| [`ci/shared-ci-from-base.sh`](ci/shared-ci-from-base.sh) | a pull request cannot choose its own shared CI |
+| [`ci/lighthouse-assert.sh`](ci/lighthouse-assert.sh) | the Lighthouse budgets |
+| [`ci/run-bats.sh`](ci/run-bats.sh) | runs bats files side by side |
+| [`ci/kubeconform.sh`](ci/kubeconform.sh) | rendered objects against the schemas |
+| [`ci/kube_schemas.py`](ci/kube_schemas.py) | makes those schemas |
+| [`ci/render-floor.sh`](ci/render-floor.sh) | a render that is too small |
+| [`ci/rules-test.sh`](ci/rules-test.sh) | alert and recording rules |
+| [`ci/yamllint-values.sh`](ci/yamllint-values.sh) | the chart's values files |
+| [`ci/secrets-files-lib.sh`](ci/secrets-files-lib.sh) | the app reads its Secret as files |
+| [`ci/build-image.sh`](ci/build-image.sh) | builds one image |
+| [`ci/image-checks.sh`](ci/image-checks.sh) | user, shell, health and labels of an image |
+| [`ci/image-checks-local.sh`](ci/image-checks-local.sh) | builds every image and runs that check |
+| [`ci/frontend-deployment-id-check.sh`](ci/frontend-deployment-id-check.sh) | a page carries the id of its build |
+| [`ci/grype-findings.sh`](ci/grype-findings.sh) | prints the findings of an image |
+
+### Tries of the whole way
+
+Each works on a copy or a cluster of its own.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/adopted-copy.sh`](ci/adopted-copy.sh) | makes a copy and adopts it, as a new project does |
+| [`ci/remove-astro-check.sh`](ci/remove-astro-check.sh) | the steps that remove the Astro frontend |
+| [`ci/live-suite.sh`](ci/live-suite.sh) | starts the app and runs the live tests |
+| [`ci/stop-stack.sh`](ci/stop-stack.sh) | stops what a live job started |
+| [`ci/kind-forward.sh`](ci/kind-forward.sh) | runs a command against the release on kind |
+| [`ci/local-loop-check.sh`](ci/local-loop-check.sh) | the guide for local development, run for real |
+| [`ci/upgrade-proof.sh`](ci/upgrade-proof.sh) | the upgrade to version 5, with data |
+
+### Deploys and drift
+
+Run by the deploy workflows.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/deploy-env.sh`](ci/deploy-env.sh) | deploys one environment, checks it, and goes back when the check fails |
+| [`ci/deploy-verify.sh`](ci/deploy-verify.sh) | checks a release after its deploy; only reads |
+| [`ci/deploy-settings-lib.sh`](ci/deploy-settings-lib.sh) | turns the deploy settings into chart values |
+| [`ci/edge-api-host-lib.sh`](ci/edge-api-host-lib.sh) | the name of the API host |
+| [`ci/release-name.sh`](ci/release-name.sh) | prints the release name |
+| [`ci/migration-job-lib.sh`](ci/migration-job-lib.sh) | finds the migration Job and waits for it |
+| [`ci/prod-environment-gate.sh`](ci/prod-environment-gate.sh) | production deploys only from a protected environment |
+| [`ci/preview-cleanup.sh`](ci/preview-cleanup.sh) | removes previews of pull requests |
+| [`ci/kubeconfig_login.py`](ci/kubeconfig_login.py) | checks the cluster login and hides what it holds |
+| [`ci/mask-derived.sh`](ci/mask-derived.sh) | hides parts of a secret in the log |
+| [`ci/drift_gate.py`](ci/drift_gate.py) | says whether the drift check of an environment runs |
+| [`drift_collect.py`](drift_collect.py) | finds what was deployed last |
+| [`ci/drift-render.sh`](ci/drift-render.sh) | renders it again |
+| [`drift.py`](drift.py) | compares it with the cluster; only reads |
+| [`drift_report.py`](drift_report.py) | writes the differences into issues |
+
+### Releases and the weekly scan
+
+| Script | What it is for |
+| --- | --- |
+| [`release/cut-release-pr.sh`](release/cut-release-pr.sh) | writes the changelog of a release pull request |
+| [`release/cut_changelog.py`](release/cut_changelog.py) | the work of `cut-release-pr.sh` |
+| [`release/release_notes.py`](release/release_notes.py) | a release's notes, from the changelog |
+| [`release/licence_summary.py`](release/licence_summary.py) | the licences of a release in one file |
+| [`release/push-chart.sh`](release/push-chart.sh) | pushes the chart |
+| [`rescan_collect.py`](rescan_collect.py) | finds the images to scan again |
+| [`ci/rescan-scan.sh`](ci/rescan-scan.sh) | scans one of them |
+| [`rescan_report.py`](rescan_report.py) | writes the findings into issues |
+
+### Shared parts
+
+Used by other scripts.
+
+| Script | What it is for |
+| --- | --- |
+| [`lib/kind.sh`](lib/kind.sh) | the name and the files of the local cluster |
+| [`lib/kind-release.sh`](lib/kind-release.sh) | a release on that cluster |
+| [`lib/manifest.sh`](lib/manifest.sh) | reads a Helm manifest |
+| [`lib/stateful.sh`](lib/stateful.sh) | stops an upgrade that would replace the database |
+| [`lib/sha256.sh`](lib/sha256.sh) | prints a checksum |
+| [`lib/yq.sh`](lib/yq.sh) | checks the version of yq |
+| [`ci/retry.sh`](ci/retry.sh) | repeats a command that needs the network |
+| [`ci/hook-run.sh`](ci/hook-run.sh) | runs a git hook with the pinned tools |
+| [`ci/playwright-deps.sh`](ci/playwright-deps.sh) | installs the browser's system packages on a runner |
+| [`ci/replay_results.py`](ci/replay_results.py) | reads the result of a replayed job |
+| [`safe_extract.py`](safe_extract.py) | unpacks an archive without leaving its folder |
+| [`docker/debian-fixes.sh`](docker/debian-fixes.sh) | adds Debian's fixes to an image |
 
 ---
 

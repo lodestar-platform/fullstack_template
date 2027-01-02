@@ -10,7 +10,8 @@ ignore:
   # Next.js under .next/…/compiled and bundled into the standalone output. It is
   # not a project dependency and cannot be fixed via package.json — it clears only
   # when Next.js ships a patched vendored copy. Matched by package (not CVE) so the
-  # rule survives DB accrual; the until date forces re-evaluation at the next bump.
+  # rule survives DB accrual. Grype does not read `until`: the rule stays in force, and the date
+  # only tells a person when to look at it again.
   - package:
       name: picomatch
     reason: >

@@ -111,9 +111,10 @@ A file `app-lib/templates/_<name>.tpl`, named on the pages of this wiki, is read
 Renovate opens one pull request per chart, for every folder that uses it. It changes `Chart.yaml`, `Chart.lock`
 and the committed package together. A pre-release is proposed only while you are on one.
 
-CI checks each committed package before anything renders it. `chart.libraries` of `project.yaml`, on the base
-branch, says who may sign it. The file must be, byte for byte, what the registry holds for that version, with a
-signature of that repository's chart release. The deploy downloads nothing.
+CI checks each committed package before anything renders it. The gate `chart-libraries` blocks the merge in
+every profile. `chart.libraries` of `project.yaml`, on the base branch, says who may sign it. The file must be,
+byte for byte, what the registry holds for that version, with a signature of that repository's chart release.
+The deploy downloads nothing.
 
 Renovate writes no generated file. When the new version changes the schema or a snapshot, `CI OK` is red. On the
 pull request's branch run:
@@ -153,6 +154,7 @@ rendering; so does the deploy's first render, which only finds the images that r
 release digests are set. Pass the same `--set` to a `helm upgrade` you run by hand.
 
 **Production rules.** With `environment: prod` the render fails unless:
+
 - `config.ENV` is `prod`, so the backend's own production checks run;
 - every image the release renders has a digest (the backend and the migration Job, the frontend,
   the database client; the WAF and the Cloud SQL proxy while they are on). Your own
@@ -188,6 +190,7 @@ kubeconform, the rule tests, the unit tests) add `charts/app/ci/identity.yaml`, 
 
 **Before the first production deploy**, replace what `values.prod.yaml` holds as a
 placeholder. The deploy sets the image digests itself, so in the file:
+
 - `edge.hosts` (and, in gateway mode, `edge.gateway.parentRefs`): your hostnames and Gateway;
 - `config.OIDC_ISSUER` and `config.OIDC_AUDIENCE`: your identity provider's issuer (https) and the
   API's audience. To use another mode, change `config.AUTH_MODE` and set its own settings
@@ -208,6 +211,7 @@ environment with every optional object on and with the Cloud SQL proxy, and the 
 (the chart renders under `ci/identity.yaml`, whose values each environment file overrides),
 and validates each render with `kubeconform -strict`. It reads local schemas only, so it runs
 offline: an unknown field, or a kind with no schema, fails it.
+
 - **Kubernetes kinds:** generated once into `.tools/k8s-schemas` from the Kubernetes OpenAPI spec of
   the chart's `kubeVersion` floor, pinned in `tools/pins.tsv` (`k8s-openapi`) and installed by
   `scripts/tools.sh install k8s-openapi`. Move the pin with the floor.
@@ -248,6 +252,7 @@ the deployer needs no cluster-scoped rights and no RBAC rights at all.
 
 **What it creates** ([`infra/k8s/bootstrap/`](../infra/k8s/bootstrap/), rendered by
 [`scripts/k8s-bootstrap.sh`](../scripts/k8s-bootstrap.sh) from the chart `tenant`, committed below its `charts/`):
+
 - the app namespace `<release>-<env>` and, when the env uses the in-cluster PostgreSQL, the database
   namespace `<release>-<env>-db`. Both enforce, audit and warn on the **restricted** Pod Security
   profile, with the version label. Every workload of the chart meets it, PostgreSQL included; an
@@ -367,6 +372,7 @@ make kind-up                     # create fst (or reuse it) on the floor node im
 make kind-deploy                 # the full sequence below; KIND_BASE=<ref> adds the upgrade test from that commit
                                  # (a commit id, branch or tag; no ~ or ^)
 make kind-deploy KIND_FRONTEND=astro   # the same with the static frontend (frontend.kind astro); default nextjs
+make kind-deploy KIND_FRONTEND=none    # the API alone (frontend.kind none): no frontend image or Pod
 make kind-rolling-update-test     # after that: a rolling update of the static frontend (below)
 make kind-shutdown-test         # after kind-deploy: Pods deleted under load fail no request (Workloads, below)
 make kind-migration-test        # after kind-deploy: the migration lifecycle on a release of its own (database.md)
@@ -390,6 +396,7 @@ server; `scripts/kind-deploy.sh` picks it from the server's version and refuses 
 
 **The sequence** (`scripts/kind-deploy.sh`; it refuses any context but `kind-fst`, and ignores an
 inherited `KUBECONFIG`):
+
 1. Builds every image in [`.github/container-images.yml`](../.github/container-images.yml) through the images job's build path (`scripts/ci/build-image.sh`), loads
    them into fst and removes the local tags. No registry and no push; the third-party images are
    pulled by their pinned digests.
@@ -455,6 +462,10 @@ suites. The suites are split across the jobs as that table shows: `make kind-shu
 deletes its cluster at the end, and on a failure prints the cluster's state with the leg's own kubectl.
 It is blocking, behind `CI OK`.
 
+**Without a frontend** (`make kind-deploy KIND_FRONTEND=none`) the release runs `frontend.kind: none`: no frontend
+image is built or loaded and no frontend Pod runs. With `--base`, all images are built, as the base chart may run its
+own frontend. `make kind-live` and `make kind-smoke` ask the API alone; there is no Playwright suite to run.
+
 **With the static frontend** (`make kind-deploy KIND_FRONTEND=astro`, or `scripts/kind-deploy.sh --frontend astro`)
 the release runs `frontend.kind: astro` with the `frontend-astro` image, built and loaded with the others.
 The static server never proxies, so `kind-forward.sh` forwards the backend, the WAF and the frontend and
@@ -476,6 +487,7 @@ their logs are in the failure dump. Its short kubectl reads and the `docker exec
 `DEPLOY_REQUEST_TIMEOUT_SECONDS` (default 30), the forwards and the command have none. *Public* on kind is the frontend Service: there is no Gateway controller,
 and the frontend is the edge that serves the pages and proxies the API through the WAF to the backend.
 `NEXT_DEPLOYMENT_ID` comes from the labels of the frontend image that runs (the script's header says how). That read is the one step outside the deployer's identity: `docker exec` and `crictl inspecti` on the kind node, as root there; it is read-only, on kind nodes only (`fst-*`), and used because it reads the image that actually runs.
+
 - `make kind-live`, both legs: [the live suites](./testing.md#live-tests) against the backend forward and the
   public edge, on each Kubernetes version. `tests/live/test_static_files.py` skips (`LIVE_TARGET=deployed`):
   it starts its own server from a local build.
@@ -760,7 +772,7 @@ an alert that never fires. Which rules need which series, in both flavours:
 |---|---|---|
 | `PodRestartingFrequently`, `PodPendingTooLong`, `PodFailed` | `kube_pod_container_status_restarts_total`, `kube_pod_status_phase` | kube-state-metrics |
 | `HighCPUUsage`, `HighMemoryUsage`, `MemoryApproachingOOM` | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes` | cAdvisor; and `kube_pod_container_resource_limits` from kube-state-metrics |
-| `BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown` | `kube_endpoint_address_available` | kube-state-metrics |
+| `BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown` (only with the in-cluster database) | `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready` | kube-state-metrics |
 | `MigrationJobFailed`, `BackupJobFailed`, `BackupVerifyFailed` | `kube_job_failed` | kube-state-metrics |
 | `BackupTooOld`, `BackupVerifyTooOld` (with the backup CronJobs; `monitoring.alerts.backupMaxAgeHours`, `backupVerifyMaxAgeHours`) | `kube_cronjob_status_last_successful_time`, `kube_cronjob_created` | kube-state-metrics |
 | `CertificateExpiringSoon`, `CertificateExpiryCritical` (off by default: `monitoring.alerts.certificateExpiry`) | `certmanager_certificate_expiration_timestamp_seconds` | cert-manager's metrics endpoint; the Certificate's namespace is read from `exported_namespace` (gmp: `monitoring.gmp.objectNamespaceLabel`) or `namespace`, so cert-manager's own ServiceMonitor or PodMonitoring works with or without `honorLabels` |
@@ -771,7 +783,7 @@ Without kube-state-metrics every rule above that names a `kube_*` series evaluat
 never fires. With the Prometheus Operator, kube-prometheus-stack installs kube-state-metrics and
 scrapes cAdvisor. With `gmp`, use GKE's kube-state-metrics package (the managed
 `--monitoring` components) for the `kube_*` series and managed collection's cAdvisor for the
-`container_*` ones; confirm the package exposes each series named above (an endpoint or job series
+`container_*` ones; confirm the package exposes each series named above (a Deployment, StatefulSet or job series
 may be missing), or deploy upstream kube-state-metrics for GMP to scrape.
 
 - **GKE Autopilot** runs the managed collector in `gke-gmp-system`: set

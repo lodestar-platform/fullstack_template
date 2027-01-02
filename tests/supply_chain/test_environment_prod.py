@@ -12,7 +12,7 @@ from app.backend.serve import _reload
 from app.backend.settings import Settings
 from tests.backend.test_chart_identity import FIXTURE, TODAY, _saved, names, render
 from tests.backend.test_chart_pod_security import ALL_ON
-from tests.backend.test_chart_production_guard import IDENTITY, find_helm, require_helm
+from tests.backend.test_chart_production_guard import IDENTITY, NEXTJS, find_helm, require_helm
 from tests.supply_chain._workflows import WORKFLOWS, load
 from tests.supply_chain.test_project_manifest import run
 
@@ -41,7 +41,7 @@ def test_the_prod_manifests_are_todays_production_manifests_with_the_new_name() 
     for case, extra in (("prod", ()), ("prod+all", ALL_ON)):
         # The record of the old render, read under the new name.
         expected = _saved()[case]
-        docs = render(helm(), "values.prod.yaml", TODAY, *extra)
+        docs = render(helm(), "values.prod.yaml", TODAY, *extra, *NEXTJS)
         now = names(docs)
         assert len(now) == len(expected) > 0, case
         assert now == expected, case

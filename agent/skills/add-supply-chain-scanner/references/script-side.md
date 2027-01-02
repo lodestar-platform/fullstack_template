@@ -84,7 +84,7 @@ on source: `RED GREEN YELLOW BLUE DIM RESET`, `LIB_TS` (1), `DRY_RUN` ("false"),
 `_SEC_WIDTH` (68), arrays `_LIB_PASSED/_LIB_FAILED/_LIB_SKIPPED/_LIB_CLEANUP`.
 
 - `log MSG` (stdout) · `warn MSG` (stderr) · `error MSG` (stderr) ·
-  `success MSG` (**stderr** — note this) · `die MSG` → `error; exit 2`.
+  `success MSG` (stdout) · `die MSG` → `error; exit 2`.
 - `trap_err` — ERR-trap handler; prints
   `ERROR @ <file>:<line>: <cmd> (exit <rc>)` and `exit "$rc"`. This is the
   "scary" failure you must never let an advisory scan hit.
@@ -138,7 +138,8 @@ Every pin carries its `# renovate:` line directly above it (a test fails on one 
 ## `tools-install.sh` — checksum-verified install (never curl|bash)
 
 Usage: `tools-install.sh <tool> <version> [dest]`
-- `tool` ∈ `syft | grype | grant | cosign | trivy | osv-scanner`
+
+- `tool` ∈ `syft | grype | grant | cosign | trivy | osv-scanner | sbomqs | sbom-utility | kubescape`
 - `version` = release tag (leading `v` accepted); `dest` default `/usr/local/bin` (needs root); scanner scripts pass `"$TOOLS_DEST"`, which defaults to the repo's `.tools/bin`.
 
 It downloads the asset + `checksums.txt` to files (never pipes into a shell),
@@ -213,6 +214,7 @@ _demo_toolchain_ok() {
 
 - **Stub on PATH + `BASE_PATH` preservation** (so only the tool is shadowed, while
   `yq`/`python3`/`jq` stay real):
+
   ```bash
   setup() {
     SCRIPT="$(dirname "$BATS_TEST_DIRNAME")/scan-<name>.sh"
@@ -221,6 +223,7 @@ _demo_toolchain_ok() {
   # in the stub helper:
   export PATH="$bindir:$BASE_PATH"
   ```
+
 - **Test seams** (env vars the script reads, exported by the stub helper):
   `*_BIN` (the binary: `OSV_BIN`, `GUARDDOG_BIN`), `*_RULE` (`GUARDDOG_RULE`),
   `*_EXIT` (`OSV_EXIT`; GuardDog always exits 0 so its stub keys off the package
@@ -236,6 +239,7 @@ _demo_toolchain_ok() {
   `[[ "$output" != *"ERROR @"* ]]`.
 
 ### Cases every scanner test must cover
+
 The stand-in must exit as the real tool does: look up and measure the tool's exit
 codes, never assume "a finding exits non-zero". The states are in
 [the table above](#the-five-states).

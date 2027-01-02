@@ -543,14 +543,35 @@ kind_args_for() { # frontend, values text
   [[ "${output}" != *"frontend.kind"* ]]
 }
 
-@test "--frontend takes nextjs or astro only, refused before anything runs" {
-  run bash "${SCRIPT}" --frontend none
+@test "--frontend none sets frontend.kind=none on a chart that knows it" {
+  run kind_args_for none $'frontend:\n  kind: nextjs'
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'--set-string\nfrontend.kind=none'* ]]
+}
+
+@test "without a frontend no frontend image is built, unless a base chart may run its own" {
+  wanted() { # frontend, base, id
+    bash -c 'frontend="$1" base="$2"; eval "$(grep "^wanted_image() " "$4")"; wanted_image "$3"' _ "$1" "$2" "$3" "${SCRIPT}"
+  }
+  for id in backend waf; do wanted none "" "${id}"; done
+  run ! wanted none "" frontend
+  run ! wanted none "" frontend-astro
+  wanted none main frontend
+  wanted nextjs "" frontend
+  wanted astro "" frontend-astro
+}
+
+@test "--frontend takes nextjs, astro or none only, refused before anything runs" {
+  run bash "${SCRIPT}" --frontend vue
   [ "${status}" -eq 2 ]
-  [[ "${output}" == *"--frontend needs nextjs or astro"* && "${output}" != *" none"* ]]
+  [[ "${output}" == *"--frontend needs nextjs, astro or none"* && "${output}" != *" vue"* ]]
   run bash "${SCRIPT}" --frontend
   [ "${status}" -eq 2 ]
   [ -z "$(cat "${LOG}")" ]
   run bash "${SCRIPT}" --frontend astro
+  grep -q "^kubectl" "${LOG}"
+  : >"${LOG}"
+  run bash "${SCRIPT}" --frontend none
   grep -q "^kubectl" "${LOG}"
 }
 

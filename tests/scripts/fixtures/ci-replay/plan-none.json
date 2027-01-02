@@ -5,6 +5,7 @@
 {"job":"chart/CI/chart","jobID":"chart","matrix":{},"jobResult":"success"}
 {"job":"CI/changes   ","jobID":"changes","matrix":{},"jobResult":"success"}
 {"job":"CI/hadolint  ","jobID":"hadolint","matrix":{},"jobResult":"success"}
+{"job":"CI/docs-style","jobID":"docs-style","matrix":{},"jobResult":"success"}
 {"job":"security/CI/gitleaks         ","jobID":"gitleaks","matrix":{},"jobResult":"success"}
 {"job":"security/CI/advisory-2       ","jobID":"advisory","matrix":{"category":"guarddog","id":"guarddog","sarif":"malware-heuristic/malware-heuristic.sarif","script":"scan-malware-heuristic.sh"},"jobResult":"success"}
 {"job":"CI/api-compat","jobID":"api-compat","matrix":{},"jobResult":"success"}

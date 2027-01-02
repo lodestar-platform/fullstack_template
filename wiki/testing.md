@@ -72,10 +72,10 @@ Pure logic tests with no external dependencies:
 | `utils/test_versioning_api.py` | API version resolution |
 
 **Run** (`make test` runs these with the integration and e2e layers):
+
 ```bash
-make unit-test
-# or
-pytest tests/ -v
+make unit-test                        # with the coverage gate
+pytest tests/backend/services -v      # one folder or file, without it
 ```
 
 `make unit-test` runs four test files at a time (`pytest-xdist`); the tests of one file stay in one process, in order. So a unit
@@ -103,6 +103,7 @@ needs another state overrides `_migrate_integration_and_e2e`. They run on SQLite
 **Markers**: `@pytest.mark.integration`
 
 **Run**:
+
 ```bash
 make integration-test
 # or
@@ -123,6 +124,7 @@ End-to-end API tests through the public interface:
 **Markers**: `@pytest.mark.e2e`
 
 **Run**:
+
 ```bash
 make e2e-test
 # or
@@ -163,6 +165,7 @@ cd frontend-astro && E2E_TARGET_URL=http://127.0.0.1:3000 pnpm run test:e2e e2e/
 `test_static_files.py` and the Next.js-only header tests skip for `astro`.
 
 **Run**:
+
 ```bash
 make live-test
 # or
@@ -175,19 +178,19 @@ pytest tests/ -m live -v
 
 ### Unit Tests
 
-**Config**: `vitest.unit.config.ts` (environment: `jsdom`)
+**Config**: `vitest.unit.config.ts` (no DOM environment; it runs the files its `include` lists)
 
 Pure logic tests with no DOM or network:
 
 | Test File | What It Tests |
 |-----------|--------------|
 | `lib/config.test.ts` | Environment variable defaults |
-| `lib/api/client.test.ts` | HTTP client (success, error, timeout) |
-| `lib/api/endpoints.test.ts` | Typed API endpoint functions |
 | `lib/api/error-map.test.ts` | API error response mapping |
 | `features/items/lib/schemas.test.ts` | Zod validation schemas |
+| `styles/globals.test.ts` | No bare element selector outside a cascade layer |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:unit
 ```
@@ -208,6 +211,8 @@ Component tests with Mock Service Worker for API mocking:
 | `app/loading.test.tsx` | Loading spinner |
 | `app/error.test.tsx` | Error boundary |
 | `components/ConfirmModal.test.tsx` | Confirmation dialog |
+| `lib/api/client.test.ts` | HTTP client (success, error, timeout) |
+| `lib/api/endpoints.test.ts` | Typed API endpoint functions |
 | `features/items/components/ItemForm.test.tsx` | Create/edit form |
 | `features/items/components/ItemList.test.tsx` | Item list with search/sort |
 | `app/items/page.test.tsx` | Items page composition |
@@ -216,6 +221,7 @@ Component tests with Mock Service Worker for API mocking:
 | `lib/toast.test.tsx` | Toast notification system |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:integration
 ```
@@ -233,6 +239,7 @@ Browser automation tests:
 | `e2e/a11y.spec.ts` | axe accessibility scan, zero violations (see below) |
 
 **Run**:
+
 ```bash
 cd frontend-nextjs && pnpm run test:e2e
 ```
@@ -306,11 +313,13 @@ their own `-m` ([Makefile](../Makefile)).
 
 ### Frontend Configs
 
-| Config | Tests Included |
-|--------|---------------|
-| `vitest.config.ts` | All tests (base) |
-| `vitest.unit.config.ts` | Unit tests only (`.test.ts` not in `features/` or `app/`) |
-| `vitest.integration.config.ts` | Component/integration tests (MSW, RTL) |
+| Command, in `frontend-nextjs/` | Config | Tests Included |
+|---------|--------|---------------|
+| `pnpm run test` | `vitest.config.ts` | All tests (base) |
+| `pnpm run test:unit` | `vitest.unit.config.ts` | Unit tests only (the files its `include` lists) |
+| `pnpm run test:integration` | `vitest.integration.config.ts` | Component/integration tests (MSW, RTL) |
+
+In `frontend-astro/`, `pnpm run test` runs the whole suite.
 
 ---
 

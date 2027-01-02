@@ -1085,3 +1085,61 @@ stub_jq_fail() {
   [[ "${output}" != *tok-* ]]
   run ! grep -rq 'tok-' "${BATS_TEST_TMPDIR}/bk/n"
 }
+
+# --- the live-drift environments, on request (--drift) -----------------------------------------------
+
+# drift_state ENVIRONMENT_JSON POLICIES_JSON: what GitHub answers for the three drift environments.
+drift_state() {
+  local e
+  for e in dev qa prod; do
+    printf '%s' "$1" >"${STUB_DIR}/_repos_o_r_environments_drift-${e}"
+    printf '%s' "$2" >"${STUB_DIR}/_repos_o_r_environments_drift-${e}_deployment-branch-policies"
+  done
+}
+CUSTOM='{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+MAIN='{"branch_policies":[{"id":1,"name":"main","type":"branch"}]}'
+
+@test "without --drift no drift environment is touched" {
+  run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --apply
+  [ "${status}" -eq 0 ]
+  [ "$(count 'environments/drift-')" -eq 0 ]
+}
+
+@test "--drift makes drift-dev, drift-qa and drift-prod for the branch main only, and reads them back" {
+  drift_state "${CUSTOM}" '{"branch_policies":[]}'
+  run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --drift --dry-run --diff
+  [ "${status}" -eq 0 ]
+  for e in dev qa prod; do
+    [[ "${output}" == *"DRY-RUN PUT /repos/o/r/environments/drift-${e}"* ]]
+    [[ "${output}" == *"DRY-RUN POST /repos/o/r/environments/drift-${e}/deployment-branch-policies"$'\n''{"name":"main","type":"branch"}'* ]]
+    [[ "${output}" == *"drift-${e} is not limited to the branch main yet"* ]]
+  done
+  [ "$(mutating)" -eq 0 ]
+  drift_state "${CUSTOM}" "${MAIN}"
+  run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --drift --apply
+  [ "${status}" -eq 0 ]
+  for e in dev qa prod; do
+    [[ "${output}" == *"drift-${e}: only the branch main may use it"* ]]
+  done
+}
+
+@test "--drift --apply fails when the environment reads back open to more than the branch main" {
+  local env policies
+  for policies in '{"branch_policies":[]}' '{"branch_policies":[{"id":1,"name":"main","type":"tag"}]}' "{}"; do
+    drift_state "${CUSTOM}" "${policies}"
+    run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --drift --apply
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"drift-dev is not limited to the branch main: store no credential there"* ]]
+  done
+  for env in '{}' '{"deployment_branch_policy":null}' '{"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}'; do
+    drift_state "${env}" "${MAIN}"
+    run "${SCRIPT}" --repo o/r --vars-file "${VARS}" --drift --apply
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"drift-dev is not limited to the branch main"* ]]
+  done
+}
+
+@test "the printed secrets list names the drift kubeconfig and where it goes" {
+  run "${SCRIPT}" --repo o/r
+  [[ "${output}" == *"drift-<env>, only with DEPLOY_MODE=kubeconfig: DRIFT_KUBECONFIG_B64"* ]]
+}

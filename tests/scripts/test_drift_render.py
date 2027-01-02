@@ -39,8 +39,9 @@ COPY = (
     "VERSION",
     "charts/app",
 )
-# An adopter's dev values: what the placeholder guard asks for.
+# An adopter's dev values: what the placeholder guard asks for, and the frontend the tests expect.
 ADOPTED = {
+    "frontend": {"kind": "nextjs"},
     "edge": {"gateway": {"parentRefs": [{"name": "gw"}]}, "hosts": {"root": "app.example.org"}},
     "secrets": {"externalSecret": {"secretStoreRef": {"name": "store"}}},
 }

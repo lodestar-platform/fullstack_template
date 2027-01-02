@@ -16,6 +16,7 @@ already implements and tests, and make plain which ones are fit for end-user ide
 ## Decision
 
 `AUTH_MODE` selects one of five modes:
+
 - `oidc` and `cloudflare-access` are the production modes: the service verifies every token itself (the provider's
   JWKS, or the Access team's keys and the application's AUD tag);
 - `gateway` (an identity header from an auth proxy, trusted only from `AUTH_PROXY_CIDRS`) and `bearer` (a shared-secret

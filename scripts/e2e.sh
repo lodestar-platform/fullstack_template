@@ -45,6 +45,8 @@
 #       --port N        local port for the verify port-forward; refused with exit 2 when
 #                       busy (default: a free port is picked)
 #       --dry-run       print every mutating command, execute nothing
+#   -y, --yes           deploy and all: do not ask before applying to a context that is not local (k8s-env.sh
+#                       asks; without a terminal and without this flag it exits 2)
 #   -h, --help
 #
 # Writes
@@ -66,10 +68,9 @@
 # namespace or environment that is not a DNS-1123 label, an environment with no values file, a --values that is no file or pipe, a bad or
 # busy --port, a bad DEPLOY_REQUEST_TIMEOUT_SECONDS, MIGRATION_WAIT_SECONDS, MIGRATION_POLL_SLEEP or LIB_CHART_DIR); 127 a tool is missing; 129 on HUP; 130 on INT or TERM.
 #
-# Secrets now come from values.<env>.yaml: the chart renders the app secret and,
-# for local/dev/qa, the db-credentials secret. Nothing here injects credentials
-# by hand — production's managed DB brings its own, supplied via sealed-secrets /
-# ESO / SOPS. This script never prints a resolved DATABASE_URL or password.
+# The chart renders the secrets. local: values.local.yaml holds no password, so pass yours with
+# --values (charts/app/values.secret.yaml.example says what goes in it). dev, qa and prod take them from
+# the External Secrets Operator. Nothing here injects credentials by hand. This script never prints a resolved DATABASE_URL or password.
 # --set values: the banner and the dry run of deploy/all show KEY=***, a usage error names an option only up to its
 # first `=`, and render prints every Secret's values and the checksum/secret annotation as ***. Not hidden, on purpose: a value set on a key that is not a
 # Secret shows in render's manifest (a ConfigMap, say), and helm's own output (its error for a malformed --set can quote
@@ -161,6 +162,7 @@ Options:
       --port N        local port for the verify port-forward (default: a free one;
                       exit 2 if N is busy)
       --dry-run       print mutating commands, execute nothing
+  -y, --yes           deploy and all: do not ask before applying to a context that is not local
   -v, --verbose       show each kubectl and helm read (▷ lines on stderr)
   -h, --help          show this help
 
@@ -252,6 +254,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run)
       DRY_RUN="true"; shift
+      ;;
+    -y | --yes)
+      export LIB_ASSUME_YES="true"; shift # k8s-env.sh asks the question
       ;;
     -v | --verbose)
       lib_verbose_on; shift

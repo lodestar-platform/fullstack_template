@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 import pytest
 import yaml
 
-from tests.backend.test_chart_production_guard import CHART, find_helm, require_helm
+from tests.backend.test_chart_production_guard import CHART, NEXTJS, find_helm, require_helm
 from tests.utils.chart_library import merged_values
 
 ENDPOINT = "http://collector.monitoring.svc:4318"
@@ -78,7 +78,8 @@ class TestTracing:
     )
 
     def test_env_on_the_backend_only(self, helm: str) -> None:
-        docs = _docs(helm, *self.ARGS, "--set-json", "observability.tracing.sampleRatio=0.25")
+        ratio = ("--set-json", "observability.tracing.sampleRatio=0.25")
+        docs = _docs(helm, *self.ARGS, *NEXTJS, *ratio)
         backend = _env(docs, BACKEND)
         assert backend["TRACING_ENABLED"] == "true"
         assert backend["OTEL_EXPORTER_OTLP_ENDPOINT"] == ENDPOINT
@@ -108,12 +109,12 @@ class TestTracing:
 
 class TestCspReporting:
     def test_one_value_two_env_vars(self, helm: str) -> None:
-        docs = _docs(helm, "--set", "cspReporting.enabled=true")
+        docs = _docs(helm, *NEXTJS, "--set", "cspReporting.enabled=true")
         assert _env(docs, BACKEND)["CSP_REPORT_ENABLED"] == "true"
         assert _env(docs, FRONTEND)["CSP_REPORTING_ENABLED"] == "true"
 
     def test_off_sets_neither(self, helm: str) -> None:
-        docs = _docs(helm, "--set", "cspReporting.enabled=false")
+        docs = _docs(helm, *NEXTJS, "--set", "cspReporting.enabled=false")
         assert "CSP_REPORT_ENABLED" not in _env(docs, BACKEND)
         assert "CSP_REPORTING_ENABLED" not in _env(docs, FRONTEND)
 

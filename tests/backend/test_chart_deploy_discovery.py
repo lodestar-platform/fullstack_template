@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.backend.test_chart_production_guard import CHART, ROOT, find_helm, require_helm
 
@@ -56,9 +57,13 @@ def _deploy(helm: str, tmp: Path, *, waf: bool, digests: list[str]) -> tuple[int
     """A first install of this chart for production."""
     chart = tmp / "chart"
     shutil.copytree(CHART, chart)
+    # The discovery asked about here has a frontend to find, whatever the project's own values say.
+    prod = chart / "values.prod.yaml"
+    values = yaml.safe_load(prod.read_text("utf-8"))
+    values["frontend"] = {"kind": "nextjs"}
     if waf:
-        with (chart / "values.prod.yaml").open("a", encoding="utf-8") as f:
-            f.write("\nwaf: {enabled: true}\n")
+        values["waf"] = {**values.get("waf", {}), "enabled": True}
+    prod.write_text(yaml.safe_dump(values), "utf-8")
     return _run(helm, tmp, chart, env="prod", digests=digests)
 
 

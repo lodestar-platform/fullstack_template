@@ -8,7 +8,8 @@ bound to a ServiceAccount, removed at the end, the registry with them): scripts/
 deploys it as the deploy workflow does (test-only DEPLOY_ENV=kind, the kind job's images by
 digest), the same script renders it (DEPLOY_RENDER_ONLY), and scripts/drift.py compares the two
 with nothing but the drift identity: a token for its ServiceAccount (TokenRequest, never printed)
-in a kubeconfig of its own.
+in a kubeconfig of its own, checked and written by scripts/ci/kubeconfig_login.py as in kubeconfig
+mode.
 
 One lifecycle, in file order (the make target stops at the first failure): a clean deploy reports
 nothing; each of six hand edits is reported, then a redeploy takes the field back (the deploy
@@ -56,7 +57,7 @@ class Drift:
         # The backend without its HPA, so the chart sets its replicas and a redeploy restores them.
         self.values = work / "drift-kind.yaml"
         self.values.write_text("hpa: {backend: {enabled: false}}\n")
-        self.kubeconfig = work / "drift-kubeconfig"
+        self.kubeconfig = work / "drift-login" / "kubeconfig"  # identity() writes it
 
     def deploy(self) -> None:
         rc, out = deploy_env(RELEASE, self.work, self.pushed, self.values)
@@ -64,20 +65,12 @@ class Drift:
         assert rc == 0, out
 
     def identity(self) -> None:
-        """A kubeconfig with only a short-lived token of the drift ServiceAccount, never printed."""
+        """A kubeconfig with only a short-lived token of the drift ServiceAccount, never printed,
+        through the script the drift job's login runs for DRIFT_KUBECONFIG_B64."""
         token = self.app("create", "token", DRIFT_SA, "--duration", "20m").strip()
         cfg = json.loads(self.admin("config", "view", "--raw", "--minify", "-o", "json"))
         cluster = cfg["clusters"][0]["cluster"]
-        doc = {
-            "apiVersion": "v1",
-            "kind": "Config",
-            "clusters": [{"name": "fst", "cluster": cluster}],
-            "users": [{"name": "drift", "user": {"token": token}}],
-            "contexts": [{"name": "drift", "context": {"cluster": "fst", "user": "drift"}}],
-            "current-context": "drift",
-        }
-        self.kubeconfig.touch(mode=0o600)
-        self.kubeconfig.write_text(yaml.safe_dump(doc))
+        self.kubeconfig = _kube.login_kubeconfig(self.work / "drift-login", cluster, token)
 
     def as_drift(self, *args: str) -> subprocess.CompletedProcess[str]:
         """kubectl as the drift identity, nothing else in its kubeconfig."""

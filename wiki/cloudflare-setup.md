@@ -10,6 +10,7 @@ This guide puts domains in front of the platform with Cloudflare.
 | Written | 2026-11-27, checked against Cloudflare's docs that day, and corrected on 2026-12-03 from a real run. Dashboard menus move around, so if a path has changed, search the dashboard for the setting's name. |
 
 It covers:
+
 - choosing the domains and hostnames, and getting them into Cloudflare;
 - a hardened zone, with TLS, DNSSEC, anti-spoofing records, a rate limit and alerts;
 - **Cloudflare Access**, so nothing that is not public is ever reachable;
@@ -59,6 +60,7 @@ flowchart TB
 ```
 
 **Why this design:**
+
 - **No public origin.** `cloudflared` dials out to Cloudflare, so the cluster has no load balancer, no public IP and no open inbound port to attack. The only way in is through Cloudflare.
 - **One tunnel per cluster.** It is named after the cluster and serves every environment and every zone of your account that runs on that cluster. A production cluster in another project gets its own tunnel.
 - **One home for DNS and the edge.** The domain, its certificates, the WAF and the access control are all in one place, under one audit log.
@@ -68,6 +70,7 @@ flowchart TB
 The tunnel is **remotely managed**: its routes live in Cloudflare and the connector only holds a token. Cloudflare recommends this mode, and an infrastructure-as-code tool can import it later ([section 16](#16-what-comes-next)). Once it is under code, routes are no longer edited in the dashboard.
 
 The alternative to the Tunnel is a proxied DNS record that points at the GKE Gateway's load balancer IP. That's a valid design too: it uses the Gateway API end to end. Its costs:
+
 - the load balancer, at about $18 to $20 a month;
 - origin TLS through Google Certificate Manager with DNS authorisation;
 - a Cloud Armor allowlist of Cloudflare's IP ranges, so nobody can bypass Cloudflare.
@@ -99,6 +102,7 @@ Decide these now. The rest of the guide uses them.
 **One production domain per independent project.** A project's production hosts live on its own domain, so one project's mistake, expiry or takedown never touches another's.
 
 **One shared lab domain for everything that is not production.** Every dev, qa and preview host of every project goes under one non-production zone, the `<lab-domain>`:
+
 - `<project>-dev.<lab-domain>` and `<project>-qa.<lab-domain>` for the environments;
 - `<project>-pr-<N>.<lab-domain>` for pull request previews, so the lab domain is also your `PREVIEW_DOMAIN`.
 
@@ -468,6 +472,7 @@ The TLS settings are checked against a real hostname in section 8.5, and the rat
 > The tokens are made by hand for good. They are used by your site repository's deploy; no template workflow reads a Cloudflare token.
 
 Cloudflare doesn't yet offer keyless login from GitHub Actions the way Google's Workload Identity Federation does, so CI needs tokens. Four rules keep them safe:
+
 1. **One token per job.** A token can do one thing, on one account or zone.
 2. **Every token expires.** Set a TTL of, for example, 12 months, and put a renewal reminder in your calendar a week before it.
 3. **Prove each token against the endpoint it will actually call.** A token can verify as "active" and still be refused (`403`) by the API it was made for, depending on its owner type and permissions.
@@ -567,6 +572,7 @@ cf_record_id TUNNEL_ID
 6. Don't add routes yet. Section 8.4 and section 9 add them, each after its Access application.
 
 **If you ran an install command by mistake:**
+
 1. Stop it: press `Ctrl+C` in that terminal. If you ran `cloudflared service install ...`, run `sudo cloudflared service uninstall`.
 2. Revoke the token: open the tunnel's Overview page and choose **Rotate token** (or **Refresh token**), and tick **Also disconnect existing replicas** (the wording may differ). A rotation alone does not disconnect a replica that is connected: it stays active until it is stopped. With the option, the laptop is disconnected and the old token is dead.
 3. Remove the line from the shell's history file (`~/.bash_history`, or `~/.zsh_history`), because the old token is in it. A shell writes its history when it exits, so close that terminal first, then edit the file in another. After the rotation the old token is useless, but a token in a history file is a habit to avoid.
@@ -581,6 +587,8 @@ printf '%s' "${TUNNEL_ID}" | grep -Ec '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12
 It prints `1`.
 
 ### 8.3 Run the connector in the cluster
+
+> **Skip the `kubectl apply` commands when a GitOps tool runs the connector.** If Argo CD or a similar tool installs `cloudflared` on your cluster from a repository, what you apply by hand conflicts with it or is undone. Make the change in that repository.
 
 The connector runs as 2 replicas. With two or more nodes they spread over them, so one node going down doesn't cut the tunnel; on one node they share its fate (8.7). The connector spreads its replicas across nodes and, on a regional cluster, across zones (best effort), so a production cluster in two zones keeps a connector in each zone. It uses the `restricted` Pod Security profile, a read-only filesystem, no Kubernetes API token, the tunnel token as a mounted file and not an environment variable (cloudflared 2025.4.0 or later), a disruption budget and a PriorityClass that keeps it ahead of the app Pods on spot nodes. Its image is pinned by digest in [`deployment.yaml`](../deploy/cloudflared/deployment.yaml).
 
@@ -736,6 +744,7 @@ fi
 ```
 
 With `--ignore-errors`, a Pod that never restarted prints an error line for `--previous` and the others still print. Look for a DNS failure (the usual cause, see the DNS row of [section 15](#15-troubleshooting)). Then:
+
 - **The tunnel is still Healthy:** nothing is down. Fix the cause, apply the policy again and repeat the check. Do not delete the policy.
 - **The tunnel is Down:** delete the policy, so the connector works again, then restart it:
 
@@ -878,6 +887,7 @@ openssl s_client -connect "${H}:443" -servername "${H}" </dev/null 2>/dev/null |
 ```
 
 Expected, in order:
+
 1. Cloudflare edge IPs (such as `104.x.x.x` or `172.6x.x.x`), never a Google IP.
 2. `301 https://hello.<lab-domain>/`: Always Use HTTPS.
 3. `HTTP/2 302` and `server: cloudflare`.
@@ -886,10 +896,12 @@ Expected, in order:
 6. An issuer such as Google Trust Services or Let's Encrypt, and a future end date.
 
 If the first line is empty although the route exists, your resolver may still hold the "missing" answer from before the route (up to 30 minutes, see 8.4). Ask the zone's own name server instead: set `NS` and `IP` as in the check of 8.4, then change the lines:
+
 - the `http://` `curl` gets `--resolve "${H}:80:${IP}"`, and each `https://` `curl` gets `--resolve "${H}:443:${IP}"`;
 - both `openssl` lines use `-connect "${IP}:443"` with the same `-servername "${H}"`.
 
 **Check:** all six match. Then remove the test:
+
 1. delete the `hello` route in the tunnel (keep the `lab` Access application);
 2. delete the DNS record, if the route's deletion left it: under **DNS → Records** of the lab zone, delete the CNAME `hello` that points at `<tunnel-id>.cfargotunnel.com`;
 3. delete the test namespace.
@@ -909,7 +921,7 @@ The `dig` prints nothing once the record is gone. A deleted route does not alway
 Cloudflare supports each cloudflared release for one year from its release date, so check <https://github.com/cloudflare/cloudflared/releases> monthly. To upgrade, pick the release, find its digest, and change the tag and the digest of [`deployment.yaml`](../deploy/cloudflared/deployment.yaml) together (Renovate proposes it too):
 
 ```bash
-CLOUDFLARED_VERSION="2026.11.2"
+CLOUDFLARED_VERSION="<new-release>"
 docker buildx imagetools inspect "cloudflare/cloudflared:${CLOUDFLARED_VERSION}" --format '{{.Manifest.Digest}}'
 ```
 
@@ -930,6 +942,7 @@ The two replicas and the disruption budget keep the tunnel up while it rolls. Co
 ### 8.7 Get warned: notifications
 
 Two failures are silent otherwise: the tunnel going down, and an Access service token expiring. Open **Manage Account → Notifications** and choose **Create a notification**. (The tunnel's page has **Configure alerts**, which leads to the same place.) The wording may differ. Create:
+
 - **Tunnel Health Alert**, for your tunnel, to your email;
 - **Expiring Access Service Token Alert**, to your email (9.2 creates the token it watches). Cloudflare may offer this one only with a paid Access plan; if it is missing from your list, keep a calendar reminder a week before the token expires instead.
 
@@ -951,7 +964,7 @@ On a Spot lab cluster you can accept it: the alert tells you, and the tunnel ret
 ## 9. Access, hostnames and routes for the service
 
 > **Managed as code.** You can do this by hand, or leave it to your infrastructure-as-code repository. If you do it by hand, bringing it under code later needs an import (`tofu import`) or a rebuild. Access applications and policies can be kept in code, and so can the routes.
-
+>
 > **Note both values.** The backend's `AUTH_MODE=cloudflare-access` needs your Zero Trust team domain and the application's AUD tag (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`: [Environment Variables](./environment-variables.md), [Security](./security.md#authentication--authorization)). The team domain is `<team>.cloudflareaccess.com`, with the `TEAM_NAME` you recorded in 8.1. The AUD tag is on the application: newer dashboards show it on its **Additional settings** tab, older ones on its **Overview** tab. The route's **Protect with Access** option (under the route's additional application settings) makes `cloudflared` validate Cloudflare's Access token itself, so a request that bypassed Access is refused at the connector; turn it on for routes that are not public if you want that second layer.
 
 ### 9.1 Production stays behind Access until launch
@@ -1039,7 +1052,7 @@ The first prints `302` and a `cloudflareaccess.com` URL: anonymous visitors go t
 
 ### 9.3 `EDGE_DOMAIN` and the app's settings
 
-**The hostname comes from the GitHub environment, not from the repository.** The committed `values.<env>.yaml` keep their placeholder host, so no real domain is ever committed, and the deploy composes the real one from the environment's `EDGE_DOMAIN`, the way `PREVIEW_DOMAIN` composes a preview's. With it set, the deploy passes one more values file after the committed one, and the placeholder guard has nothing left to refuse.
+**The hostname comes from the GitHub environment, not from the repository.** The committed `values.<env>.yaml` can keep their placeholder host, so no real domain is ever committed ([what adoption's check accepts](./adaptation.md#the-checks)), and the deploy composes the real one from the environment's `EDGE_DOMAIN`, the way `PREVIEW_DOMAIN` composes a preview's. With it set, the deploy passes one more values file after the committed one, and the placeholder guard has nothing left to refuse.
 
 | GitHub environment | `EDGE_DOMAIN` | The host the deploy composes |
 |---|---|---|
@@ -1197,6 +1210,7 @@ The web app keeps calling `/api` on its own origin either way. The `api` host is
 With `EDGE_DOMAIN` set per environment (9.3) and the routes in place, a push to `main` deploys dev, then qa, and a final-release `v*` tag (no pre-release suffix) adds production ([CI/CD](./ci-cd.md#deploy-chain)); each deploy verifies each rollout and smoke tests it through a port-forward. Each environment's deployment links `DEPLOY_URL`. A deploy that fails the placeholder guard names `EDGE_DOMAIN` when it is missing in that environment.
 
 **The order that worked in a real run on dev and qa.** Go one environment at a time:
+
 1. **Settings and secrets, per environment:** the cluster variables and secrets of [Platform Setup](./platform-setup.md#variables-and-secrets), and `EDGE_DOMAIN` and the app's settings of 9.3. The Access application and the routes (8.4, 9.4) exist.
 2. **`check` first.** Run the [`deploy-ops`](../.github/workflows/deploy-ops.yml) workflow with the operation `check` for each environment ([GKE 13.3](./gke-cluster-setup.md#133-the-first-check-deploy-ops-check)). It deploys nothing. Run one operation at a time and wait for it to end ([CI/CD](./ci-cd.md#one-operation-at-a-time)).
 3. **Dev alone.** Set `DEPLOY_ENABLED` to `true` and `DEPLOY_ENVS` to `dev` before the push, so the run stops after dev. A final-release `v*` tag no longer reaches the production job, because `DEPLOY_ENVS` leaves it out: see [Releasing](./releasing.md#deploys-and-their-switches).
@@ -1207,6 +1221,7 @@ With `EDGE_DOMAIN` set per environment (9.3) and the routes in place, a push to 
 **Capacity, one measurement.** In that run dev, qa and the system Pods together requested about 3.6 CPU and 12.4 GB of memory. Two nodes with about 3.9 CPU and 12.8 GB allocatable in total were almost full, and the autoscaler kept a third node. This is one cluster, not a rule: read your own numbers with `kubectl describe nodes`, in the **Allocated resources** part, before you add an environment.
 
 **At launch** (when production goes public):
+
 1. Delete the production host's Access application (9.1), and nothing else.
 2. Check the host answers anonymously: `curl -sS -o /dev/null -w '%{http_code}\n' "https://<host>/api/v1/healthz"` prints `200`.
 3. Turn on HSTS stage 1 ([section 11](#11-hsts-once-everything-is-https)).
@@ -1372,6 +1387,7 @@ Store the two keys as `prod` environment secrets in whichever repository runs th
 | 16 | R2 is private and works, if you set it up | 12 | upload works; r2.dev off and no custom domain |
 
 Then hand over these values. None of them is a secret:
+
 - the domains;
 - the account ID, which becomes the `CLOUDFLARE_ACCOUNT_ID` variable of your site repository;
 - the tunnel name (the cluster's) and ID;
@@ -1433,6 +1449,7 @@ These are list prices from 2026; check Cloudflare's pricing pages.
 > **Planned changes.** Everything below is not implemented yet.
 
 These come with the pipeline work:
+
 - **Infrastructure as code:** the zone settings, DNS records, the tunnel with its routes, Access applications and the R2 bucket, all in OpenTofu or Terraform, imported from what this guide built by hand (the IDs are in `~/cloudflare-setup.env`).
   - **Provider:** `cloudflare/cloudflare`, pinned to the v5 series. Its syntax differs from v4.
   - **State:** in a versioned, locked Google Cloud Storage bucket, never on a laptop or in Git.

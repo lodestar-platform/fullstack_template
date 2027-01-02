@@ -4,12 +4,16 @@ for the server (tools/kind-nodes.tsv). Not a test module (pytest collects test_*
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import ssl
 import subprocess
+import sys
+import tarfile
 import tempfile
 import urllib.request
 import uuid
@@ -322,6 +326,8 @@ def oci_platform(machine: str) -> str:
 
 
 COPY_ATTEMPTS = 3
+LOAD_ATTEMPTS = 3
+BLOBS = "blobs/sha256/"
 
 
 def _copy_from_node(node_file: str, host_file: str) -> None:
@@ -338,6 +344,58 @@ def _copy_from_node(node_file: str, host_file: str) -> None:
     pytest.fail(f"docker cp gave {copied} of {size} bytes, {COPY_ATTEMPTS} times")
 
 
+def archive_fault(file: str) -> str:
+    """What is wrong with an image archive, or "" for a whole one: every blob has the SHA-256 in
+    its name, and the two files ``docker load`` starts from are there."""
+    names = set()
+    try:
+        with tarfile.open(file, "r:") as tar:
+            for member in tar:
+                names.add(member.name)
+                if not (member.isfile() and member.name.startswith(BLOBS)):
+                    continue
+                data = tar.extractfile(member)
+                assert data is not None
+                digest = hashlib.sha256()
+                while chunk := data.read(1 << 20):
+                    digest.update(chunk)
+                if digest.hexdigest() != member.name[len(BLOBS) :]:
+                    return f"{member.name} has another content"
+    except (tarfile.TarError, OSError) as error:
+        return str(error) or type(error).__name__
+    missing = {"index.json", "manifest.json"} - names
+    return f"no {' and no '.join(sorted(missing))}" if missing else ""
+
+
+def _load_from_node(image: str) -> None:
+    """An image of the node's containerd, loaded into docker. ``docker load`` has ended with
+    "unexpected EOF" on a file of the right size, so the content is checked before it: the
+    output says whether the export or the load was at fault, and both are made again."""
+    platform = oci_platform(docker("exec", NODE, "uname", "-m"))
+    export = ["ctr", "-n", "k8s.io", "images", "export", "--platform", platform]
+    fault = ""
+    for attempt in range(1, LOAD_ATTEMPTS + 1):
+        node_file = f"/var/fst-image-{uuid.uuid4().hex}.tar"
+        try:
+            docker("exec", NODE, *export, node_file, image)
+            with tempfile.TemporaryDirectory() as tmp:
+                host_file = f"{tmp}/image.tar"
+                _copy_from_node(node_file, host_file)
+                fault = archive_fault(host_file)
+                if fault:
+                    fault = f"the node's export is broken: {fault}"
+                else:
+                    load = [_tool("docker"), "load", "--quiet", "--input", host_file]
+                    done = _run_both(load)
+                    if done.returncode == 0:
+                        return
+                    fault = f"docker load failed on a whole archive: {done.stderr.strip()}"
+        finally:
+            docker("exec", NODE, "rm", "-f", node_file, check=False)
+        print(f"{fault} (attempt {attempt} of {LOAD_ATTEMPTS})")
+    pytest.fail(f"{image}: {fault}, {LOAD_ATTEMPTS} times")
+
+
 def push_from_node(image: str, ref: str) -> None:
     """An image the node's containerd holds (one kind loaded) pushed to fst-registry as ``ref``
     (127.0.0.1:<port>/<repository>:<tag>), with a label of its own: the node then holds nothing
@@ -350,28 +408,7 @@ def push_from_node(image: str, ref: str) -> None:
     in the daemon and the reader pauses for a few seconds (``docker load`` does while it ingests a
     layer), ``docker exec`` drops the end of the stream and still exits 0. The file is under /var,
     which is not a tmpfs (``docker cp`` cannot read kind's /tmp and /run)."""
-    platform = oci_platform(docker("exec", NODE, "uname", "-m"))
-    node_file = f"/var/fst-image-{uuid.uuid4().hex}.tar"
-    try:
-        docker(
-            "exec",
-            NODE,
-            "ctr",
-            "-n",
-            "k8s.io",
-            "images",
-            "export",
-            "--platform",
-            platform,
-            node_file,
-            image,
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            host_file = f"{tmp}/image.tar"
-            _copy_from_node(node_file, host_file)
-            docker("load", "--quiet", "--input", host_file)
-    finally:
-        docker("exec", NODE, "rm", "-f", node_file, check=False)
+    _load_from_node(image)
     container = f"fst-push-{ref.rsplit('/', 1)[-1].replace(':', '-')}"
     docker("rm", "-f", container, check=False)
     try:
@@ -435,36 +472,70 @@ def push_release_images(host: str, tls: Path, prefix: str) -> Pushed:
     return Pushed(tag, {"include": include}, digests)
 
 
-def deployer_kubectl(bin_dir: Path, kubectl: str, user: str = "") -> Path:
+LOGIN = ROOT / "scripts" / "ci" / "kubeconfig_login.py"
+
+
+def login_kubeconfig(work: Path, cluster: dict[str, Any], token: str) -> Path:
+    """A kubeconfig of ``cluster`` with only ``token``, through scripts/ci/kubeconfig_login.py as a
+    kubeconfig-mode job gets it (the cluster-access action calls it): checked and written anew in
+    ``work``. Its one context is renamed to fst's. The token is never printed."""
+    doc = {
+        "apiVersion": "v1",
+        "kind": "Config",
+        "clusters": [{"name": "c", "cluster": cluster}],
+        "users": [{"name": "u", "user": {"token": token}}],
+        "contexts": [{"name": "x", "context": {"cluster": "c", "user": "u"}}],
+        "current-context": "x",
+    }
+    work.mkdir(parents=True, exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env |= {
+        "RUNNER_TEMP": str(work),
+        "KUBECONFIG_B64": base64.b64encode(json.dumps(doc).encode()).decode(),
+    }
+    subprocess.run([sys.executable, "-I", str(LOGIN)], env=env, check=True)
+    path = work / "kubeconfig"
+    assert path.stat().st_mode & 0o777 == 0o600  # noqa: PLR2004
+    rename = [_tool("kubectl"), "--kubeconfig", str(path), "config", "rename-context", "deploy"]
+    subprocess.run([*rename, CONTEXT], check=True, capture_output=True)
+    return path
+
+
+def deployer_kubectl(
+    bin_dir: Path, kubectl: str, user: str = "", kubeconfig: Path | None = None
+) -> Path:
     """A kubectl on fst as the deployer (the deploy path's kubectl; ``user``, else the local
-    deployer), first on the PATH it gets."""
-    bin_dir.mkdir(exist_ok=True)
+    deployer; with ``kubeconfig``, the login that file holds), first on the PATH it gets."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
     wrapper = bin_dir / "kubectl"
+    who = "" if kubeconfig else f'--as "{user or deployer()}" --as-group {GROUP} '
+    config = kubeconfig or KUBECONFIG
     wrapper.write_text(
         "#!/usr/bin/env bash\n"
-        f'exec "{kubectl}" --kubeconfig "{KUBECONFIG}" --context {CONTEXT} '
-        f'--as "{user or deployer()}" --as-group {GROUP} "$@"\n'
+        f'exec "{kubectl}" --kubeconfig "{config}" --context {CONTEXT} {who}"$@"\n'
     )
     wrapper.chmod(0o755)
     return bin_dir
 
 
-def deployer_env(work: Path, user: str = "") -> dict[str, str]:
+def deployer_env(work: Path, user: str = "", kubeconfig: Path | None = None) -> dict[str, str]:
     """The environment of a deploy-path script on fst: fst's kubeconfig, helm as the deployer
     (``user``, else the local deployer), and the deployer kubectl in ``work``/bin first on the PATH
-    (deployer_kubectl writes it); no other helm context, no GitHub variable."""
+    (deployer_kubectl writes it); no other helm context, no GitHub variable. With ``kubeconfig``
+    that file and nobody impersonated: its own login is the deployer."""
     env = {
         k: v
         for k, v in os.environ.items()
         if not k.startswith(("HELM_KUBE", "GITHUB_")) and k != "RUNNER_TEMP"
     }
-    return env | {
-        "KUBECONFIG": str(KUBECONFIG),
+    env |= {
+        "KUBECONFIG": str(kubeconfig or KUBECONFIG),
         "PATH": f"{work / 'bin'}:{env['PATH']}",
         "HELM_KUBECONTEXT": CONTEXT,
-        "HELM_KUBEASUSER": user or deployer(),
-        "HELM_KUBEASGROUPS": GROUP,
     }
+    if not kubeconfig:
+        env |= {"HELM_KUBEASUSER": user or deployer(), "HELM_KUBEASGROUPS": GROUP}
+    return env
 
 
 def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the first three
@@ -477,6 +548,7 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     user: str = "",
     preview_pr: int = 0,
     render: Path | None = None,
+    kubeconfig: Path | None = None,
 ) -> tuple[int, str]:
     """scripts/ci/deploy-env.sh as deploy.yml runs it, with DEPLOY_ENV=kind: helm and kubectl as
     the deployer on fst (``user``, else the local deployer), the pushed images by digest, the
@@ -484,13 +556,14 @@ def deploy_env(  # noqa: PLR0913 - the script's inputs, each optional but the fi
     files. ``verify`` replaces deploy-verify.sh (VERIFY_SCRIPT); ``preview_pr`` deploys that pull
     request's preview release (PREVIEW_PR), without the kind secrets: its values file names the
     bootstrap's Secrets. ``render`` writes the release's render there instead of deploying
-    (DEPLOY_RENDER_ONLY, the live-drift check's). Returns the exit code and the script's output."""
+    (DEPLOY_RENDER_ONLY, the live-drift check's); ``kubeconfig`` deploys with that file's own login
+    (login_kubeconfig) instead of impersonating. Returns the exit code and the script's output."""
     run = work / "run"
     run.mkdir(exist_ok=True)
     matrix = work / "matrix.sh"
     matrix.write_text(f"#!/usr/bin/env bash\necho '{json.dumps(pushed.matrix)}'\n")
     matrix.chmod(0o755)
-    env = deployer_env(work, user)
+    env = deployer_env(work, user, kubeconfig)
     config = merged_values()["config"]
     env |= {
         "DEPLOY_ENV": "kind",

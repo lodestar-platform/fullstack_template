@@ -18,6 +18,7 @@ controllers, or a Cloudflare Tunnel with no public load balancer at all.
 
 The chart's `edge.mode` selects one of three edges, each rendered from the same routes list
 ([ADR-0009](./0009-retire-nginx-one-routes-list.md)):
+
 - `gateway` (the default in `values.yaml`): Gateway API `HTTPRoute`s attached to `edge.gateway.parentRefs`, with
   optional GKE Gateway policies;
 - `tunnel`: no in-cluster edge object; the Cloudflare Tunnel's `cloudflared` reaches the Services, and the

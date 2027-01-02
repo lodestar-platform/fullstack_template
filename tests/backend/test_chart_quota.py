@@ -20,7 +20,7 @@ import pytest
 import yaml
 
 from tests.backend.test_chart_pod_security import ALL_ON, PROXY_ON, render
-from tests.backend.test_chart_production_guard import find_helm, require_helm
+from tests.backend.test_chart_production_guard import NEXTJS, find_helm, require_helm
 from tests.backend.test_k8s_bootstrap import BOOTSTRAP, ENVS, _one, bootstrap
 from tests.utils.template_tree import project_name
 
@@ -252,6 +252,6 @@ def test_the_values_note_on_the_default_requests_holds(
     helm: str, values: str, args: tuple[str, ...], memory: str, cpu: float
 ) -> None:
     """values.yaml's header states these sums; the quota's worst case is a separate upper bound."""
-    found = steady_requests(render(helm, values, *args))
+    found = steady_requests(render(helm, values, *NEXTJS, *args))
     assert found["requests.memory"] == quantity(memory)
     assert found["requests.cpu"] == pytest.approx(cpu)

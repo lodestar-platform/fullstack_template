@@ -29,6 +29,7 @@ tags read from the node daemon) is used throughout.
 > see steps 1 and 2). From **step 4 on, all three options are available for every step.**
 >
 > **Minikube vs kind** — both run the whole stack; pick one and stick with it:
+>
 > - **Minikube** is turnkey: `minikube docker-env` builds images straight into the
 >   node, `minikube service` opens a URL, and `minikube addons` installs Ingress.
 > - **kind** is fast and spec-driven, but has **no `docker-env`, `service`, or
@@ -65,6 +66,7 @@ tags read from the node daemon) is used throughout.
 11. [Manage secrets](#step-11-manage-secrets)
 12. [Database backup](#step-12-database-backup)
 13. [Clean up](#step-13-clean-up)
+
 - [Optional: Monitoring](#optional-enable-monitoring)
 - [Optional: Ingress / HTTPS](#optional-ingress--https)
 - [Optional: Runtime security (DAST + WAF)](#optional-runtime-security-dast--waf)
@@ -130,6 +132,7 @@ stack, then verify it is reachable.
 
 **Minikube** — give it generous resources (the stack is backend + frontend +
 PostgreSQL):
+
 ```bash
 minikube start --cpus=4 --memory=4096 --disk-size=20g --driver=docker
 ```
@@ -140,12 +143,14 @@ limit first (Docker Desktop → Settings → Resources, or the daemon defaults);
 kubeconfig, used by `make kind-deploy`; see [Infrastructure, Local cluster](./infrastructure.md#local-cluster-kind).
 With it, export `KUBECONFIG=.local/kind/kubeconfig` and pass `--name fst` to `kind load` below;
 `make kind-deploy KIND_FRONTEND=astro` deploys the static frontend instead of Next.js):
+
 ```bash
 kind create cluster --name <release>
 # Multi-node / custom resources: kind create cluster --config kind.yaml
 ```
 
 **Verify** (identical once `kubectl` points at the cluster):
+
 ```bash
 kubectl get nodes
 kubectl cluster-info
@@ -194,13 +199,13 @@ step that differs by cluster** (the `:local` tag + `IfNotPresent` mean the
 kubelet reads them straight off the node daemon, no registry):
 
 ```bash
-# Build on the host daemon (both clusters):
-docker build -t backend:local  -f Dockerfile.backend  .
-docker build -t frontend:local -f Dockerfile.frontend .
-
-# Minikube: point the shell at the node daemon so builds land there directly
+# Minikube only, before the build: point the shell at the node daemon so builds land there directly
 # (if you already built on the host daemon, `minikube image load <name>:local`):
 eval "$(minikube docker-env)"
+
+# Build (both clusters):
+docker build -t backend:local  -f Dockerfile.backend  .
+docker build -t frontend:local -f Dockerfile.frontend .
 
 # kind: the node is its own container — load the images you just built into it
 kind load docker-image --name <release> backend:local
@@ -245,7 +250,7 @@ the app Secret and the `…-db-credentials` Secret from `values.local.yaml` + yo
 scripts/k8s-bootstrap.sh local | kubectl apply -f -   # the namespaces (wiki/infrastructure.md)
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
-  -f charts/app/values.secret.yaml \
+  -f charts/app/values.secret.yaml --set edge.mode=tunnel \
   -n <release>-local
 ```
 
@@ -327,9 +332,9 @@ Then:
 
 | Surface | URL |
 | --- | --- |
-| Backend API | http://localhost:8000/api/v1/ |
-| Backend docs | http://localhost:8000/api/docs |
-| Frontend | http://localhost:3000/ |
+| Backend API | <http://localhost:8000/api/v1/> |
+| Backend docs | <http://localhost:8000/api/docs> |
+| Frontend | <http://localhost:3000/> |
 
 ### ② make
 
@@ -466,7 +471,7 @@ port-forward, send the backend Service name instead: `--host <release>-backend` 
 
 ```bash
 curl -fsS http://localhost:8000/api/v1/health
-curl -fsS http://localhost:8000/api/v1/echo -d '{"message":"hi"}' -H 'Content-Type: application/json'
+curl -fsS http://localhost:8000/api/v1/echo -d '{"text":"hi"}' -H 'Content-Type: application/json'
 curl -fsS http://localhost:8000/api/v1/items
 ```
 
@@ -474,7 +479,7 @@ curl -fsS http://localhost:8000/api/v1/items
 
 ```bash
 make smoke-test                     # probes SMOKE_BASE_URL (default http://localhost:8000)
-make smoke-test SMOKE_BASE_URL=http://localhost:8000 -- smoke-test --format junit --out smoke.xml
+DEPLOY_ARGS="--format junit --out smoke.xml" make smoke-test SMOKE_BASE_URL=http://localhost:8000
 ```
 
 ### ③ Bash script
@@ -523,6 +528,7 @@ The `delete` line asks you to type `secrets-delete` to confirm.
 `update` changes only the keys it is given and leaves the others as they are. To remove a key, run `kubectl patch secret NAME -n NS --type=json -p '[{"op":"remove","path":"/data/KEY"}]'`.
 
 `delete` asks you to type `secrets-delete`; in automation (no terminal) set `LIB_BREAK_GLASS=secrets-delete` for that command, or it exits 2. `--yes` does not answer it.
+
 ---
 
 ## Step 12: Database backup
@@ -656,7 +662,7 @@ docker build -t waf:local -f Dockerfile.waf .
 kind load docker-image --name <release> waf:local   # kind only
 helm upgrade <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.local.yaml \
-  -f charts/app/values.secret.yaml \
+  -f charts/app/values.secret.yaml --set edge.mode=tunnel \
   -n <release>-local --set waf.enabled=true
 helm status <release> -n <release>-local   # wait for the WAF pod READY
 ```

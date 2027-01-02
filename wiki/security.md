@@ -547,6 +547,18 @@ gate-vs-advisory, and pull-request-vs-release ref scope — lives on the dedicat
 [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md). This
 section no longer restates them — read those pages for the detail.
 
+### The CI self-check
+
+The CI self-check (`infra/security/check-ci-hardening.sh`) grades, among others:
+
+- **SLSA provenance (`provenance`).** Graded for real: a workflow of this repository that builds images (none does now; the shared build signs, verifies and attests) must sign, verify after signing, and attest provenance and the SBOM with `push-to-registry`. The build-level workload identity (the GitHub OIDC token) binds the image to the build.
+- **Image push isolation (`image-push-isolation`).** With `provenance`, it keeps a pull request from ever reaching the signing of an image.
+- **Environment-scoped secrets.** On GitHub, secrets are scoped to an Environment and gated by its
+  deployment rules; that is a repository setting, set by `scripts/github-settings.sh` and checked by
+  the `environment-for-secrets` lint, not by repo YAML alone.
+
+The self-check goes RED on a real regression of a control it can verify in the YAML.
+
 ### OpenSSF Scorecard
 
 [`scorecard.yml`](../.github/workflows/scorecard.yml) runs the [OpenSSF Scorecard](https://scorecard.dev/) weekly and on every push to `main`. It scores the repository on practices such as pinned dependencies, token permissions, branch protection, signed releases, SAST and a security policy. It is assurance, not a gate: nothing blocks on it and `CI OK` does not include it. Results appear in three places: the Security tab (code scanning, category `scorecard`), the `scorecard-sarif` artifact on the run (5 days), and the published result behind the README badge. The Scorecard API only accepts published results from a workflow that follows the action's restrictions (no top-level `env`, no `run` steps in the job, only approved actions), so keep the file as it is. The job runs on public repositories; a scheduled run has no repository payload, so the guard lets it through. A private repository opts out by setting the repository variable `SCORECARD_ENABLED` to `false`.

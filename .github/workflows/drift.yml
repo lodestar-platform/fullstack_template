@@ -9,9 +9,11 @@ run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', git
 # collecting fails (the GitHub API, the render or a read the drift identity is refused).
 # Three jobs, each with its own grant: collect reads the GitHub API, drift reads the cluster as the
 # environment's read-only drift identity (GitHub environment drift-<env>, its variables
-# DRIFT_WIF_PROVIDER and DRIFT_SA, each a secret or a variable; wiki/gke-cluster-setup.md), report writes issues and has no
-# cluster access. Off unless the repository variable DRIFT_ENABLED is 'true' (collect says so); with it
-# on, an environment without those variables says so and skips.
+# DRIFT_WIF_PROVIDER and DRIFT_SA, each a secret or a variable; wiki/gke-cluster-setup.md; with its
+# variable DEPLOY_MODE=kubeconfig instead its secret DRIFT_KUBECONFIG_B64, never the deployer's
+# KUBECONFIG_B64; wiki/ci-cd.md), report writes issues and has no cluster access. Off unless the
+# repository variable DRIFT_ENABLED is 'true' (collect says so); with it on, an environment without
+# its mode's credential says so and skips.
 on:
   schedule:
     - cron: "23 6 * * 4"
@@ -94,7 +96,9 @@ jobs:
       deployment: false
     permissions:
       contents: read
-      id-token: write  # Workload Identity Federation (OIDC token for the cloud login)
+      # Workload Identity Federation (OIDC token for the cloud login). Permissions cannot depend on a
+      # variable, so it stays in kubeconfig mode, where no step asks for a token.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,31 +110,14 @@ jobs:
       - name: Say whether this environment is checked
         id: gate
         env:
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
           DRIFT_WIF_PROVIDER: ${{ secrets.DRIFT_WIF_PROVIDER || vars.DRIFT_WIF_PROVIDER }}
           DRIFT_SA: ${{ secrets.DRIFT_SA || vars.DRIFT_SA }}
+          DRIFT_KUBECONFIG_SET: ${{ secrets.DRIFT_KUBECONFIG_B64 != '' }}
           DEPLOYED: ${{ toJSON(fromJSON(needs.collect.outputs.deployments)[matrix.environment]) }}
           ENVIRONMENT: ${{ matrix.environment }}
           REF: ${{ github.ref }}
-        run: |
-          reason=""
-          missing=()
-          [[ -n "${DRIFT_WIF_PROVIDER}" ]] || missing+=(DRIFT_WIF_PROVIDER)
-          [[ -n "${DRIFT_SA}" ]] || missing+=(DRIFT_SA)
-          skip="$(jq -r 'if type == "object" then .skip // "" else "no deployment found" end' <<<"${DEPLOYED}")"
-          if (( ${#missing[@]} > 0 )); then
-            reason="the environment drift-${ENVIRONMENT} has no ${missing[*]} (the drift identity is not set up: wiki/gke-cluster-setup.md, Live drift)"
-          elif [[ "${REF}" != refs/heads/main ]]; then
-            reason="the drift identity logs in only from main, and this run is on ${REF}"
-          elif [[ -n "${skip}" ]]; then
-            reason="${skip}"
-          fi
-          if [[ -n "${reason}" ]]; then
-            echo "::notice::drift-${ENVIRONMENT}: skipped: ${reason}"
-            echo "- drift-${ENVIRONMENT}: skipped: ${reason}" >> "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: python3 -I scripts/ci/drift_gate.py
       # The deployed commit, for its chart and its own deploy path (never run with cluster access).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.gate.outputs.run == 'true'
@@ -189,12 +176,13 @@ jobs:
         if: steps.gate.outputs.run == 'true' && steps.render.outputs.rendered == 'true'
         uses: ./.github/actions/cluster-access
         with:
-          mode: gke
+          mode: ${{ vars.DEPLOY_MODE || 'gke' }}
           wif_provider: ${{ secrets.DRIFT_WIF_PROVIDER || vars.DRIFT_WIF_PROVIDER }}
           service_account: ${{ secrets.DRIFT_SA || vars.DRIFT_SA }}
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           cluster_name: ${{ secrets.GKE_CLUSTER || vars.GKE_CLUSTER }}
           location: ${{ secrets.GKE_LOCATION || vars.GKE_LOCATION }}
+          kubeconfig_b64: ${{ secrets.DRIFT_KUBECONFIG_B64 }}
       - name: Compare with the cluster
         if: steps.gate.outputs.run == 'true' && steps.render.outputs.rendered == 'true'
         env:
@@ -211,6 +199,9 @@ jobs:
           name: drift-findings-${{ matrix.environment }}
           path: findings/
           retention-days: 30
+      - name: Remove the kubeconfig
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/kubeconfig"
 
   # Runs after a failed drift job too, so one environment's error does not hide the others' findings.
   report:

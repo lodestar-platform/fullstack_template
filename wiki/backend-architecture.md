@@ -172,6 +172,7 @@ class ItemService:
 ```
 
 **Principles**:
+
 - Services depend on repository **protocols** (not concrete implementations)
 - Enables easy testing with in-memory repositories
 - No HTTP knowledge — services work with domain objects only
@@ -192,6 +193,7 @@ flowchart TB
 ```
 
 **Key patterns**:
+
 - **Protocol-based** — `ItemRepository` (a `Protocol`, `repositories/item_protocol.py`) defines the interface; `SqlAlchemyItemRepository` implements it
 - **Soft delete** — Items are soft-deleted (`deleted_at` set) rather than hard-deleted
 - **Search** — `ilike` filtering on name/description
@@ -216,6 +218,7 @@ class Item:
 ```
 
 **Properties**:
+
 - `slots=True` — Memory efficient, faster attribute access
 - `frozen=True` — Immutable after creation (prevents accidental mutation)
 
@@ -260,18 +263,7 @@ timestamps (`UTCDateTime`). Its columns are in [Database](./database.md#column-r
 
 ### Migrations
 
-Alembic manages schema evolution:
-
-```bash
-# Create a new migration
-alembic revision --autogenerate -m "add items table"
-
-# Apply migrations
-alembic upgrade head
-
-# Rollback one migration
-alembic downgrade -1
-```
+Alembic manages schema evolution. Writing and running a migration: [Alembic Migrations](./database.md#alembic-migrations).
 
 ---
 

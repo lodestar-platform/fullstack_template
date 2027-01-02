@@ -479,3 +479,14 @@ def test_a_bool_is_never_a_quantity() -> None:
     yes = True
     assert drift.quantity(yes) is None
     assert drift.same(yes, "1", "spec.resources.requests.cpu") is False
+
+
+def test_a_long_kubectl_error_is_never_cut_inside_a_word() -> None:
+    """A cut inside a URL or an address leaves a part that GitHub's mask of it does not match."""
+    word = "https://cluster.invalid/" + "p" * 80
+    code = f"import sys; sys.stderr.write('x' * 250 + ' {word} end'); sys.exit(1)"
+    live = drift.Kubectl([sys.executable, "-c", code])
+    with pytest.raises(RuntimeError) as raised:
+        live.list("v1", "ConfigMap", "ns", "a=b")
+    assert "cluster.invalid" not in str(raised.value)
+    assert str(raised.value).endswith("x" * 250 + " …")

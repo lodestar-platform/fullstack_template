@@ -9,7 +9,7 @@ cd <your-clone>
 make help
 ```
 
-The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make k8s-deploy`, `make k8s-apply` or `make k8s-delete`.
+The targets that reach a cluster act on your kubectl's **current context**: check it (`kubectl config current-context`) before `make k8s-deploy`, `make k8s-apply` or `make k8s-delete`. On a context that is not local, `k8s-deploy` and `k8s-apply` name it and the environment and ask before the first write; without a terminal they stop (exit 2) unless `--yes` is given (`DEPLOY_ARGS=--yes` for `k8s-deploy`, `LIB_ASSUME_YES=true` for either).
 
 ## Contents
 
@@ -33,11 +33,11 @@ The targets that reach a cluster act on your kubectl's **current context**: chec
 |---|---|---|
 | `DEPLOY_ENV` | `dev` | every `k8s-*` target, `db-backup`: selects `charts/app/values.<DEPLOY_ENV>.yaml` |
 | `DEPLOY_RELEASE` | `name` in [`project.yaml`](../project.yaml) | the same targets: the Helm release, and so the namespaces `<release>-<DEPLOY_ENV>` |
-| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml` |
+| `DEPLOY_VALUES` | empty | `k8s-apply`: one extra values file, after `values.<env>.yaml`. `cluster-check`, `cluster-probe`: one or more values files that say what the project uses |
 | `DEPLOY_ARGS` | empty | passes extra flags to the script behind `k8s-deploy`, `k8s-wait`, `k8s-logs`, `k8s-port-forward-all`, `k8s-rebuild-and-roll`, `smoke-test`, `k8s-secrets`, `db-backup` and `k8s-certs` (for example `DEPLOY_ARGS="--only backend,frontend"`); make does not print the recipe lines that use one of the `DEPLOY_*` variables in this table, so a `--set` value in it is not printed |
 | `K8S_PORT` | `8000` | `k8s-port-forward` |
 | `SMOKE_BASE_URL`, `SMOKE_HOST` | `http://localhost:8000`, empty | `smoke-test` (`SMOKE_HOST` is sent as the `Host` header) |
-| `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`) |
+| `KIND_NODE`, `KIND_BASE`, `KIND_FRONTEND` | `floor`, empty, empty | `kind-up` (`floor` or `newest`), `kind-deploy` (a ref for the upgrade test), `kind-deploy` and `kind-e2e` (`nextjs`, the default, or `astro`; `kind-deploy` also takes `none`, the API alone) |
 | `SEC_ARGS` | empty | the `security-<step>` targets: extra flags for that step |
 | `MODE`, `PATTERN` | none | `security-report-origin MODE=tsv`, `security-scan-search PATTERN=<re>` |
 | `JOB`, `BASE`, `ARGS` | none | `ci-replay`: the job (or `all`), the base ref, extra options of `scripts/ci-replay.sh run`; `ci-replay-plan`: `BASE` |
@@ -63,6 +63,7 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | `make renovate-validate` | Renovate's own validator on `renovate.json5`, in the pinned container | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make renovate-dry-run` | what Renovate would propose, read-only and lookup-only (`INCLUDE='glob …'`, `STRICT=1`) | [Operations runbook](./operations-runbook.md#check-what-renovate-would-propose) |
 | `make docs-links` | every file link and anchor in the Markdown, offline | [Developer guide](./developer-guide.md#code-quality) |
+| `make docs-style-check` | how the Markdown pages are written (markdownlint in a pinned container; needs Docker) | [Developer guide](./developer-guide.md#code-quality) |
 | `make docs-shell-lint` | the setup guides' shell blocks paste safely into zsh and bash | [Developer guide](./developer-guide.md#code-quality) |
 | `make ci-replay-plan [BASE=ref]` | which jobs a pull request would start, and which of them a replay can run; no container starts | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
 | `make ci-replay JOB=backend/lint [BASE=ref] [ARGS='--port 5432=55432']` | run one CI job locally with `act`, in the runner image (`JOB=all` runs every job the plan marks `yes` or `partly`; without `JOB` it prints the usage and exits 2) | [CI/CD](./ci-cd.md#replay-a-ci-job-locally) |
@@ -77,8 +78,8 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 | Command | What it does | Details |
 |---|---|---|
 | `make lock-refresh` | re-resolve `uv.lock` (releases at least 7 days old) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make lock-check` | fail if `uv.lock` is stale against `pyproject.toml` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
-| `make lock-export REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock` | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-check` | fail if `uv.lock` is stale against `pyproject.toml` (the check CI and the git hook run) | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
+| `make lock-export REQUIREMENTS=requirements.txt` | export the hashed runtime requirements from `uv.lock`; the file is not tracked | [Getting started](./getting-started.md#lock-file-and-the-7-day-rule) |
 | `make tools-list`, `make tools-outdated`, `make tools-upgrade` | list the dev tools; list the ones with a newer release (read-only); re-lock them to the newest allowed release and sync | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make version-check-<package>` | is a newer release of one package available (read-only) | [Getting started](./getting-started.md#the-developer-toolchain) |
 | `make pins-refresh` | after a version bump: write the vendor checksums into `tools/pins.tsv`, regenerate the hashed locks, run `mise lock` | [Security, pins](./security.md) |
@@ -88,11 +89,11 @@ The old names `HELM_ENV`, `HELM_RELEASE`, `HELM_VALUES` and `HELM_ARGS` still wo
 
 | Command | What it does | Details |
 |---|---|---|
-| `make test` | unit, integration and e2e (hermetic; no live) | [Testing](./testing.md) |
+| `make test` | unit, integration and e2e (hermetic; not live, not contract) | [Testing](./testing.md) |
 | `make unit-test`, `integration-test`, `e2e-test`, `contract-test`, `live-test` | one layer each (`live-test` needs a running stack) | [Testing](./testing.md) |
 | `make unit-test-file FILE=<path>`, `make unit-test-file FILE=<path> FUNC=<name>` | one file, or one function | [Testing](./testing.md) |
 | `make unit-test-failed` | only the last failed tests | [Testing](./testing.md) |
-| `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary and XML, HTML, line by line, one file | [Testing](./testing.md) |
+| `make unit-test`, `unit-test-html`, `unit-test-report`, `unit-test-report FILE=<path>` | coverage: terminal summary (≥85% required) and the XML report for CI, HTML (opened in the browser), line by line, one file | [Testing](./testing.md) |
 
 ## The CI task interface
 
@@ -131,6 +132,8 @@ These drive the Helm chart through the scripts in [`scripts/`](../scripts/README
 
 | Command | What it does | Details |
 |---|---|---|
+| `make cluster-check DEPLOY_VALUES=<file>` | does the cluster of the current context offer what the chart needs? Reads only | [What a cluster must offer](./cluster-requirements.md) |
+| `make cluster-probe DEPLOY_VALUES=<file>` | the same table, after trying the network rules in a namespace of its own (asks first; `DEPLOY_ARGS=--yes` without a terminal) | [What a cluster must offer](./cluster-requirements.md) |
 | `make k8s-apply DEPLOY_ENV=<env>` | `helm upgrade --install` of the environment, then wait for the services (`scripts/k8s-env.sh apply`). On a cluster where you are the admin it applies the bootstrap first; add `DEPLOY_VALUES=<file>` for a values file | [Operations runbook](./operations-runbook.md#standard-deployment), [Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step) |
 | `make k8s-delete DEPLOY_ENV=<env>` | uninstall the release (you type `k8s-delete`, or set `LIB_BREAK_GLASS=k8s-delete`; `--yes` is not enough; **destructive**) | [Teardown](./teardown.md) |
 | `make k8s-build DEPLOY_ENV=<env>` | render the manifests (`helm template`), no cluster | [Infrastructure](./infrastructure.md#kubernetes-resources) |
@@ -204,6 +207,7 @@ Who runs each script: **a person** (by hand, with the command shown), **a make t
 
 | Script | Who runs it | By hand |
 |---|---|---|
+| `cluster-check.sh` | a person, `make cluster-check`, `cluster-probe` | `./scripts/cluster-check.sh --values <file>` (reads only), `probe --values <file>` (asks first, or `--yes`) ([What a cluster must offer](./cluster-requirements.md)) |
 | `k8s-env.sh` | a person, `make k8s-apply`, `k8s-delete`, `k8s-status`, `k8s-wait` | `./scripts/k8s-env.sh apply --env <env>`, `status`, `wait`, `delete --env <env>`; add `--values <file>`, `--set KEY=VALUE` (the script never prints the value: it shows `KEY=***`; helm's own error for a malformed one can show part of it; the value is in helm's arguments, visible to other processes, so a secret goes in `--values`), `--release NAME`, `--dry-run`; `--help` lists them |
 | `e2e.sh` | a person, `make k8s-deploy` | `./scripts/e2e.sh deploy --env <env>`, `verify --env <env>` (read-only), `render --env <env>`, `all`; `--port N` sets the verify port-forward's local port (default: a free one; exit 2 if busy) |
 | `k8s-bootstrap.sh` | a cluster admin, once per environment | `scripts/k8s-bootstrap.sh <env> --values ~/platform-config/bootstrap-values-<env>.yaml \| kubectl diff -f -`, then `kubectl apply -f -` ([Infrastructure](./infrastructure.md#namespace-bootstrap-one-time-admin-step)) |

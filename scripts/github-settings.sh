@@ -2,7 +2,7 @@
 # github-settings.sh — the repository settings as code (dry run by default).
 #
 # Usage: github-settings.sh --repo <owner>/<repo> [--vars-file <path>] [--template] [--backup-dir <dir>] [--actions-app-id <N>]
-#                           [--diff] [--dry-run | --apply]
+#                           [--drift] [--diff] [--dry-run | --apply]
 #   --dry-run    (default) print every call it would make, with method, path and JSON payload. A variable's value
 #                prints as ***; the ruleset bodies show an app id and the environment body the reviewer's user id (public ids).
 #   --diff       with --dry-run, also do the GET reads, so the output shows create, update and delete.
@@ -11,6 +11,9 @@
 #   --vars-file  an env file kept OUTSIDE the repo, one NAME=value per line. Variables are set only from
 #                it, and only the names it contains. Secrets are never set; the script prints the list.
 #   --print-allowlist  print the Actions allow-list patterns, one per line, and exit (no API call, no --repo).
+#   --drift      also make the live-drift environments drift-dev, drift-qa and drift-prod, which only the branch main
+#                may use (wiki/ci-cd.md, Live drift). --apply reads each back and fails when it is open to more: run it
+#                before any credential goes into one.
 #   --template   also mark the repository as a template (off by default, for adopters' copies).
 #   --backup-dir where --apply saves what it is about to overwrite (default: under ~/.local/state).
 # Needs: gh (authenticated as a repository admin), jq, python3. Idempotent: it reads current state and updates in
@@ -50,6 +53,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 MODE=dry
 DIFF=0
 TEMPLATE=0
+DRIFT=0
 REPO=""
 VARS_FILE=""
 BACKUP_DIR=""
@@ -136,6 +140,7 @@ while (($#)); do
     --apply) MODE=apply ;;
     --diff) DIFF=1 ;;
     --template) TEMPLATE=1 ;;
+    --drift) DRIFT=1 ;;
     --print-allowlist) PRINT_ALLOWLIST=1 ;;
     --repo)
       needs_value "$@"
@@ -161,6 +166,9 @@ while (($#)); do
   esac
   shift
 done
+DRIFT_ENVS=()
+if ((DRIFT)); then DRIFT_ENVS=(drift-dev drift-qa drift-prod); fi
+ENVS+=(${DRIFT_ENVS[@]+"${DRIFT_ENVS[@]}"})
 ((PRINT_ALLOWLIST)) && {
   allowlist; exit 0
 }
@@ -412,6 +420,8 @@ wanted_policies() {
     dev | qa) printf '%s\n' "branch main" "tag v*" ;;
     prod) printf '%s\n' "tag v*" ;;
     release) printf '%s\n' "branch main" ;;
+    # A stored drift credential is only as safe as this rule: Google's login checks the branch itself, a secret does not.
+    drift-dev | drift-qa | drift-prod) printf '%s\n' "branch main" ;;
     # The docs site's Pages deploy (docs-site.yml): set and checked here, not left to GitHub's default rule.
     github-pages) printf '%s\n' "branch main" ;;
     # An environment with no rules here would have every rule it has deleted: stop instead.
@@ -465,6 +475,23 @@ environment() { # env
     api PUT "/repos/${REPO}/environments/${env}" "${body}"
   fi
   policies "${env}"
+}
+
+# What GitHub holds for a drift environment, read after the changes: custom branch rules, and the one rule `branch main`.
+drift_check() { # env
+  reads || return 0
+  local env="$1" have rules custom
+  have="$(get "/repos/${REPO}/environments/${env}")"
+  custom="$(jq -r '.deployment_branch_policy.custom_branch_policies == true' <<<"${have:-${EMPTY}}")" || die "cannot read the answer for the environment ${env}"
+  have="$(get "/repos/${REPO}/environments/${env}/deployment-branch-policies?per_page=100")"
+  rules="$(jq -r '.branch_policies[]? | (.type // "branch") + " " + .name' <<<"${have:-${EMPTY}}")" || die "cannot read the answer for the deployment rules of ${env}"
+  if [[ "${custom}" == true && "${rules}" == "branch main" ]]; then
+    note "${env}: only the branch main may use it"
+  elif [[ "${MODE}" == apply ]]; then
+    die "${env} is not limited to the branch main: store no credential there, and remove one that is there"
+  else
+    note "${env} is not limited to the branch main yet: store no credential there until --apply has passed"
+  fi
 }
 
 # --- variables: https://docs.github.com/en/rest/actions/variables ---
@@ -583,6 +610,7 @@ secrets_list() {
 # Secrets are never set by this script. Set by hand (Settings -> Environments, or gh secret set --env):
 #   release:     RELEASE_APP_PRIVATE_KEY  (the release GitHub App's private key)
 #   dev/qa/prod, only with DEPLOY_MODE=kubeconfig: KUBECONFIG_B64
+#   drift-<env>, only with DEPLOY_MODE=kubeconfig: DRIFT_KUBECONFIG_B64 (never the deployer's; first --drift --apply)
 #   Instead of a variable, as an environment secret (a public repository's logs show variables, not secrets):
 #     dev/qa/prod: GCP_WIF_PROVIDER GCP_DEPLOYER_SA GCP_PROJECT_ID GKE_CLUSTER GKE_LOCATION EDGE_DOMAIN TRUSTED_PROXY_CIDRS
 #     drift-<env>: DRIFT_WIF_PROVIDER DRIFT_SA (and the same ones as above that the drift render and login read)
@@ -606,6 +634,7 @@ repo_security
 main_ruleset
 tag_ruleset
 for e in "${ENVS[@]}"; do environment "${e}"; done
+for e in ${DRIFT_ENVS[@]+"${DRIFT_ENVS[@]}"}; do drift_check "${e}"; done
 variables
 labels
 pages

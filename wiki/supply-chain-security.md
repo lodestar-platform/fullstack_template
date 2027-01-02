@@ -6,6 +6,7 @@ defines the concepts and maps the controls; the deep "how" for each lives in the
 to (nothing is restated here — one home per fact).
 
 > **What this page answers**
+>
 > - What "software supply-chain security" means, and the stages it spans (the CNCF / SLSA model).
 > - How NIST SSDF relates to it (the umbrella secure-development framework).
 > - What each control covers, whether it is a **gate** or **advisory**, and when it runs (pull request vs `main` and tags).
@@ -101,7 +102,7 @@ flowchart TB
         Pin["build<br/>digest verified against the registry<br/>GATE"]
         Syft["sbom<br/>Syft: SBOM"]
         Grype["grype<br/>Grype: image CVE<br/>GATE"]
-        Grant["grant<br/>licence<br/>advisory"]
+        Grant["grant<br/>licence<br/>GATE by profile"]
         VEX["vex<br/>OpenVEX<br/>advisory"]
     end
 
@@ -138,11 +139,12 @@ intentional overlaps are in the [tooling assessment](./supply-chain-tooling-asse
 | **Syft** (shared build / `sbom`) | SBOM inventory | built image | inventory | — (produces the SBOM) | `main` and `v*` tags | [`containerization.md`](./containerization.md) |
 | **Grype** (shared build / `vulnerability`) | known-CVE SCA | image SBOM | known-CVE (Grype DB / GHSA) | **gate** (the level of the profile in `project.yaml`) | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
 | **grant** (shared build / `licences`) | licence compliance | image SBOM | policy | **gate** with the profile `production` | `main` and `v*` tags | [`ci-cd.md`](./ci-cd.md) |
-| **pip-audit** (shared CI, `advisory-scanners`) | Python known-CVE SCA | installed venv | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **pip-audit** (shared CI, `advisory-scanners`) | Python known-CVE SCA | the packages of `uv.lock` | known-CVE (PyPI advisory DB + OSV) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 | **OSV-Scanner** (shared CI, `advisory-scanners`) | SCA + known-malicious | lockfiles / source (npm + `MAL-*`) | known-CVE + `MAL-*` (OSV.dev) | advisory | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
 | ~~**matcher** (`malware_scan`)~~ | — | **Retired.** Known-`MAL-*` coverage now comes from **OSV-Scanner**; the hand-rolled matcher was removed. | — | — | — | — |
 | **GuardDog** (shared CI, `advisory-scanners`) | typosquat / heuristic | **direct** deps (PyPI + npm) | proactive heuristic | advisory | pull requests, `main`, tags | [`supply-chain-tooling-assessment.md`](./supply-chain-tooling-assessment.md) |
 | **CodeQL, gitleaks, dependency review** (shared CI, `sast`, `secret-scan`, `dependency-review`) | code analysis, secrets, new vulnerable or disallowed-licence dependencies | source | static analysis, secret rules, advisory DB | **gate** (dependency review on pull requests only) | pull requests, `main`, tags | [`ci-cd.md`](./ci-cd.md) |
+| **Chart library signatures** (shared CI, `chart-libraries`) | the committed chart packages are the signed ones | `charts/` of every chart | Sigstore, the registry's manifest | **gate** in every profile, without an override | pull requests, `main`, tags | [`infrastructure.md`](./infrastructure.md) |
 | **cosign + GitHub attestations** (shared build / `sign`, `verify`) | signing, provenance, SBOM and gate statements | image digest | Sigstore (Fulcio, Rekor), GitHub OIDC | **gate** | `main` and `v*` tags only | [`security.md`](./security.md#verifying-an-image) |
 | **Digest verify** (shared build, `release.yml` / `digests`) | digest-pin + verify | image | immutable `sha256` | **gate** | `main` and `v*` tags only | [`containerization.md`](./containerization.md) |
 | **OpenVEX** (`release.yml` / `vex`) | VEX (`affected`; reviewed `not_affected`) | shipped digest | exploitability assertion | advisory document | `main` and `v*` tags only | [`vulnerability-management.md`](./vulnerability-management.md#the-releases-openvex) |
@@ -184,8 +186,10 @@ supply chain, and the adjacent runtime and cluster items.
 
 ## Reproduce any job locally
 
-Every job above has a `devsec.sh` subcommand (single source for CI + laptop). Run them from the repo
-root; they write to the same `output/security/` shape the pipeline consumes.
+The scans of the dependencies and of the images have a subcommand of
+[`infra/security/local/devsec.sh`](../infra/security/local/devsec.sh). Run it from the repository root,
+for example `infra/security/local/devsec.sh osv`; it writes to `output/security/`. The shared CI runs
+its own copy of these scripts.
 
 | `devsec.sh` subcommand | CI job(s) |
 |---|---|
@@ -201,7 +205,7 @@ root; they write to the same `output/security/` shape the pipeline consumes.
 > standard (pin + SHA-256 checksum, never `curl | bash`) is
 > [`containerization.md`](./containerization.md); adding a new scanner the established way is the
 > `add-supply-chain-scanner` skill.
-
+>
 > The eight `infra/security/*.sh` scripts (including `_helpers.sh`, the most dangerous to edit) are
 > **frozen** (changed only with the pinned blob ids and a CHANGELOG Security or Changed entry) — extend supply-chain logic only under `infra/security/local/`, never by editing them to add a scanner.
 

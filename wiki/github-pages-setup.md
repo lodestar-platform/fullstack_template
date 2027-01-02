@@ -1,6 +1,7 @@
 # GitHub Pages setup: publish the documentation site
 
 This guide publishes the [documentation site](../docs-site/README.md) to GitHub Pages. It covers:
+
 - turning Pages on with **Source: GitHub Actions**, through the settings script or by hand;
 - the `github-pages` environment, the first deploy and the site's address;
 - an optional **custom domain** on Cloudflare DNS;
@@ -47,6 +48,7 @@ flowchart TB
 ```
 
 **Why this design:**
+
 - **No token to keep.** The deploy proves who it is to Pages with the run's own OIDC token; only the `deploy` job holds
   `pages: write`, and only in the `github-pages` environment.
 - **Green until you opt in.** While Pages is off or builds from a branch, the run deploys nothing and says why, so a

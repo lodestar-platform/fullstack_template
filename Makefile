@@ -2,8 +2,8 @@
 .PHONY: help python-install python-install-dev python-pinned lock-refresh lock-check \
     lock-export \
     ruff-format ruff-format-check ruff-lint ruff-lint-fix ruff-imports-fix mypy-check \
-    openapi-gen openapi-drift-check env-docs env-docs-check \
-    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
+    tools-uv-present openapi-gen openapi-drift-check env-docs env-docs-check \
+    shell-lint ci-replay ci-replay-plan renovate-validate renovate-dry-run docs-links docs-shell-lint docs-style-check image-checks frontend-deployment-id tools tools-dry-run pins-refresh chart-refresh \
     fmt check hooks-run chart-unittest k8s-schemas-check rules-test crd-schemas crd-schemas-check \
     ci-setup ci-lint ci-test-unit ci-test-integration ci-test-e2e ci-docs ci-chart-tests \
     ci-kind-deploy ci-live-nextjs ci-live-astro ci-frontend-guards ci-docs-guards \
@@ -14,7 +14,7 @@
     compose-up compose-down compose-down-v compose-ps compose-logs compose-restart \
     compose-build compose-pull \
     tools-list tools-outdated tools-upgrade version-check \
-    k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
+    cluster-check cluster-probe k8s-apply k8s-delete k8s-build k8s-status k8s-pods k8s-services k8s-port-forward \
     k8s-wait k8s-logs k8s-port-forward-all k8s-deploy k8s-rebuild-and-roll smoke-test \
     kind-up kind-deploy kind-down kind-shutdown-test kind-rolling-update-test kind-migration-test kind-first-install-test kind-deploy-env-test kind-drift-test kind-preview-test kind-admission-test \
     kind-tracing-redis-test kind-external-secrets-test kind-csp-report-test kind-live kind-smoke kind-e2e kind-zap ci-kind-dast \
@@ -97,6 +97,7 @@ help::
 	@echo "  renovate-dry-run         Show what Renovate would propose, read-only (INCLUDE='glob …', STRICT=1)"
 	@echo "  docs-links               Check every file link and #anchor in the docs, offline (pinned lychee, lychee.toml)"
 	@echo "  docs-shell-lint          Check the setup guides paste safely into zsh and bash (no comments, no echo, braced vars)"
+	@echo "  docs-style-check         Check how the Markdown pages are written (markdownlint in a pinned container; needs Docker)"
 	@echo "  ci-replay-plan           Which CI jobs a pull request would start, and which of them a replay can run (BASE=<ref>)"
 	@echo "  ci-replay                Run one CI job locally with act: JOB=backend/lint or JOB=all (BASE=<ref>, ARGS='--port 5432=55432', split into words)"
 	@echo "  image-checks             Build the images (throwaway tags) and run the CI structure checks (IDS=...)"
@@ -160,6 +161,8 @@ help::
 	@echo "  compose-pull             Pull latest base images"
 	@echo ""
 	@echo ""
+	@echo "  cluster-check            Does the current cluster offer what the chart needs? Reads only (DEPLOY_VALUES=...)"
+	@echo "  cluster-probe            The same, after trying the network rules in a namespace of its own (asks first)"
 	@echo "  k8s-apply                Deploy via Helm (DEPLOY_ENV=dev|qa|prod; DEPLOY_VALUES=...)"
 	@echo "  k8s-delete               Uninstall the Helm release (DEPLOY_ENV=dev|qa|prod)"
 	@echo "  k8s-build                Render Helm manifests (DEPLOY_ENV=dev|qa|prod)"
@@ -178,7 +181,7 @@ help::
 	@echo "  k8s-certs                Wire local self-signed TLS via cert-manager (DEPLOY_ENV=...)"
 	@echo "  (DEPLOY_ARGS=... passes extra flags through to the operational scripts)"
 	@echo "  kind-up                  Create (or reuse) the local kind cluster fst (KIND_NODE=floor|newest)"
-	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro)"
+	@echo "  kind-deploy              The kind job: images, bootstrap, ct, the release, helm test (KIND_BASE=<ref>, KIND_FRONTEND=astro or none)"
 	@echo "  kind-down                Delete the kind cluster fst and .local/kind"
 	@echo "  kind-shutdown-test       Delete a backend and a frontend Pod under load on fst: no request may fail"
 	@echo "  kind-rolling-update-test The static frontend's rolling update on fst (after KIND_FRONTEND=astro): a missing asset is a 404, not cached"
@@ -396,6 +399,13 @@ docs-links:
 docs-shell-lint:
 	$(PYTHON) -I scripts/ci/docs_shell_lint.py
 
+# How the Markdown pages are written (markdownlint, .markdownlint-cli2.jsonc), in a container pinned by digest; Renovate
+# moves the pin. The container reads the checkout and nothing else: no network, no write access, no rights.
+MARKDOWNLINT_IMAGE := davidanson/markdownlint-cli2:v0.25.0@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06
+docs-style-check:
+	@command -v docker >/dev/null || { echo "docs-style-check needs Docker" >&2; exit 127; }
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -v "$(CURDIR):/workdir:ro" $(MARKDOWNLINT_IMAGE) '**/*.md'
+
 # A CI job on your computer, in act (scripts/ci-replay.sh; wiki/ci-cd.md#replay-a-ci-job-locally). Without JOB it prints the usage and exits 2.
 # JOB and BASE go through the environment, so a quote in them stays text. ARGS is split into words by the shell, on purpose.
 ci-replay-plan: export BASE := $(BASE)
@@ -445,7 +455,10 @@ version-check:
 
 # Read-only. Membership is checked against uv.lock alone (no network); a failed index query
 # (offline, rate limit) is reported as "could not check" and does not fail the target.
-version-check-%:
+tools-uv-present:
+	@command -v $(UV) >/dev/null 2>&1 || { echo "uv is not installed: run scripts/tools.sh install uv (or make tools)" >&2; exit 1; }
+
+version-check-%: tools-uv-present
 	@echo "Checking $* for updates..."
 	@if [ -z "$$($(UV) tree --frozen --depth 0 --package $* 2>/dev/null)" ]; then \
 		echo "  $(ESC)[31mERROR: '$*' is not in uv.lock$(ESC)[0m"; \
@@ -460,7 +473,7 @@ version-check-%:
 		echo "  $(ESC)[33mcould not check (offline?)$(ESC)[0m"; \
 	fi
 
-tools-outdated:
+tools-outdated: tools-uv-present
 	@echo "Checking dev tools for available updates..."
 	@rc=0; for P in $(DEV_TOOLS); do \
 		$(MAKE) --no-print-directory version-check-$$P || rc=1; \
@@ -758,6 +771,14 @@ SMOKE_HOST ?=
 k8s-apply:
 	@echo "Applying the environment..."
 	@DEPLOY_RELEASE="$(DEPLOY_RELEASE)" ./scripts/k8s-env.sh apply --env $(DEPLOY_ENV) $(if $(DEPLOY_VALUES),--values $(DEPLOY_VALUES),)
+
+# Does the cluster of the current context offer what the chart needs (wiki/cluster-requirements.md)?
+# cluster-check only reads; cluster-probe asks, then tries the network rules in a namespace of its own.
+cluster-check:
+	@./scripts/cluster-check.sh $(foreach f,$(DEPLOY_VALUES),--values $(f)) $(DEPLOY_ARGS)
+
+cluster-probe:
+	@./scripts/cluster-check.sh probe $(foreach f,$(DEPLOY_VALUES),--values $(f)) $(DEPLOY_ARGS)
 
 k8s-delete:
 	@echo "Deleting the environment..."

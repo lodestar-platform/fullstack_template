@@ -12,7 +12,7 @@ run-name: "${{ github.event_name == 'pull_request' && format('PR #{0}: {1}', git
 # rules, the Workload Identity condition on its subject) and the preview deployer's namespace-scoped
 # rights.
 # Environment `preview`: the cluster variables of deploy.yml (DEPLOY_MODE, GCP_WIF_PROVIDER,
-# GCP_DEPLOYER_SA, GCP_PROJECT_ID, GKE_CLUSTER, GKE_LOCATION; the secret KUBECONFIG_B64), PREVIEW_DOMAIN
+# GCP_DEPLOYER_SA, GCP_PROJECT_ID, GKE_CLUSTER, GKE_LOCATION; DEPLOY_MODE=kubeconfig is refused), PREVIEW_DOMAIN
 # (optional: the public hostnames, see scripts/ci/deploy-env.sh) and, with it, the Access service
 # token secrets CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET. The identifying values may be environment
 # secrets too (secrets.X || vars.X); with PREVIEW_DOMAIN a secret, the deployment record has no URL.
@@ -105,6 +105,12 @@ jobs:
       IMAGE_TAG: dev
       DIGESTS: ${{ needs.digests.outputs.digests }}
     steps:
+      # A stored kubeconfig would be readable by any pull request's own workflow run.
+      - name: Refuse previews in kubeconfig mode
+        if: vars.DEPLOY_MODE == 'kubeconfig'
+        run: |
+          echo "::error::pull request previews are refused with DEPLOY_MODE=kubeconfig: use gke mode for the preview environment, or turn previews off (wiki/ci-cd.md, Pull request previews)"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -131,7 +137,6 @@ jobs:
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           cluster_name: ${{ secrets.GKE_CLUSTER || vars.GKE_CLUSTER }}
           location: ${{ secrets.GKE_LOCATION || vars.GKE_LOCATION }}
-          kubeconfig_b64: ${{ secrets.KUBECONFIG_B64 }}
       # container_matrix.py imports PyYAML; this job has no setup-python, so a hashed venv supplies it.
       - name: Install PyYAML for the matrix helper
         run: |
@@ -205,6 +210,12 @@ jobs:
       DEPLOY_TIMEOUT: ${{ vars.DEPLOY_TIMEOUT || vars.HELM_TIMEOUT || '5m' }}
       PREVIEW_PR: ${{ github.event.pull_request.number }}
     steps:
+      # A stored kubeconfig would be readable by any pull request's own workflow run.
+      - name: Refuse previews in kubeconfig mode
+        if: vars.DEPLOY_MODE == 'kubeconfig'
+        run: |
+          echo "::error::pull request previews are refused with DEPLOY_MODE=kubeconfig: use gke mode for the preview environment, or turn previews off (wiki/ci-cd.md, Pull request previews)"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -231,7 +242,6 @@ jobs:
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           cluster_name: ${{ secrets.GKE_CLUSTER || vars.GKE_CLUSTER }}
           location: ${{ secrets.GKE_LOCATION || vars.GKE_LOCATION }}
-          kubeconfig_b64: ${{ secrets.KUBECONFIG_B64 }}
       - name: Uninstall the release
         run: bash scripts/ci/preview-cleanup.sh --pr "${PREVIEW_PR}"
       - name: Remove the kubeconfig
@@ -296,6 +306,12 @@ jobs:
       OPEN_PRS_LISTED_AT: ${{ needs.open-prs.outputs.listed_at }}
       PREVIEW_TTL_DAYS: ${{ vars.PREVIEW_TTL_DAYS || '7' }}
     steps:
+      # A stored kubeconfig would be readable by any pull request's own workflow run.
+      - name: Refuse previews in kubeconfig mode
+        if: vars.DEPLOY_MODE == 'kubeconfig'
+        run: |
+          echo "::error::pull request previews are refused with DEPLOY_MODE=kubeconfig: use gke mode for the preview environment, or turn previews off (wiki/ci-cd.md, Pull request previews)"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -322,7 +338,6 @@ jobs:
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           cluster_name: ${{ secrets.GKE_CLUSTER || vars.GKE_CLUSTER }}
           location: ${{ secrets.GKE_LOCATION || vars.GKE_LOCATION }}
-          kubeconfig_b64: ${{ secrets.KUBECONFIG_B64 }}
       - name: Remove closed and expired previews
         run: bash scripts/ci/preview-cleanup.sh --sweep
       - name: Remove the kubeconfig

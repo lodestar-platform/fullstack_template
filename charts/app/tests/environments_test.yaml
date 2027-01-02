@@ -234,6 +234,8 @@ tests:
       guards: {rejectPlaceholders: true}
       secrets: {externalSecret: {secretStoreRef: {name: secret-manager}}}
       edge: {hosts: {root: svc.test}, gateway: {parentRefs: [{name: edge, namespace: gateway-system}]}}
+      # Both images are named: the case asks for the frontend, whatever values.prod.yaml says.
+      frontend: {kind: nextjs}
     asserts:
       - failedTemplate:
           errorPattern: 'images\.backend\.digest, images\.frontend\.digest still hold the placeholder digest sha256:0{64}'

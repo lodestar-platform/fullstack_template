@@ -89,7 +89,7 @@ flowchart TB
 | **Image tags** | immutable `<version>-main-<sha>` | immutable `<version>-prod-<sha>` plus `latest` (a final release only, never a pre-release) |
 | **Deploy** | `dev`, then `qa` (when `DEPLOY_ENABLED` is `true`) | + `prod`, behind the environment's reviewer; not for a pre-release tag |
 
-On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release-please made for the tag (it creates a draft only if none exists), and uploads the SBOMs, the OpenVEX document, the licence report of each image, the image digests (`image-digests.env`, `scan.env`; the weekly re-scan reads them), the chart's reference (`chart.env`) and `provenance.md` (each signed digest, a link to the repository's attestations and the verify commands, which name the shared workflows as the signer) to it. The workflow never publishes it: edit the notes and publish by hand once the run is green (immutable releases reject assets added after publication, so the draft must be complete first; if the release is already published the job fails with a message). To check a released image, see [Verifying an image](./security.md#verifying-an-image).
+On a `v*` tag, `release-assets` reuses the **draft** GitHub Release that release-please made for the tag (it creates a draft only if none exists), and uploads the SBOMs, the OpenVEX document, the licence report of each image, the image digests (`image-digests.env`, `scan.env`; the weekly re-scan reads them), the chart's reference (`chart.env`) and `provenance.md` (each signed digest, a link to the repository's attestations and the verify commands, which name the shared workflows as the signer) to it. The workflow never publishes it: [publish it by hand](#5-publish) once the run is green (immutable releases reject assets added after publication, so the draft must be complete first; if the release is already published the job fails with a message). To check a released image, see [Verifying an image](./security.md#verifying-an-image).
 
 ### The chart
 
@@ -153,7 +153,7 @@ Watch the runs in the repository's **Actions** tab. Both must pass:
 
 ### 5. Publish
 
-The release run's "Write the release notes from the changelog" step fills the draft's notes after the assets are uploaded. It writes a header, the tag's `[<version>]` block of [`CHANGELOG.md`](../CHANGELOG.md) and a Verify section. Re-running the release run's `release-assets` job rewrites the draft's notes from the changelog, replacing any edit made on the draft, so edit the changelog, not the draft. After the release run succeeds:
+The release run's "Write the release notes from the changelog" step fills the draft's notes after the assets are uploaded. It writes a header, the tag's `[<version>]` block of [`CHANGELOG.md`](../CHANGELOG.md) and a Verify section. The changelog is the tagged commit's: to change the text, edit the entries under `[Unreleased]` on `main` before you merge the release pull request. After the tag, edit the draft's notes; re-running the release run's `release-assets` job writes them again from the changelog and drops that edit. After the release run succeeds:
 
 1. Go to **Releases** in the repository on GitHub
 2. Open the draft for the tag (`v1.2.3`) and review the notes
@@ -188,6 +188,10 @@ docker build -f Dockerfile.frontend -t <registry>/<release>-frontend:1.2.3-prod-
 docker push <registry>/<release>-backend:1.2.3-prod-abc1234
 docker push <registry>/<release>-frontend:1.2.3-prod-abc1234
 
+# The chart deploys by digest, and a digest wins over a tag: read the two you pushed
+BACKEND_DIGEST="$(docker buildx imagetools inspect <registry>/<release>-backend:1.2.3-prod-abc1234 --format '{{.Manifest.Digest}}')"
+FRONTEND_DIGEST="$(docker buildx imagetools inspect <registry>/<release>-frontend:1.2.3-prod-abc1234 --format '{{.Manifest.Digest}}')"
+
 # Deploy to production (Helm; production uses an external DB). The namespaces come from the admin
 # bootstrap, applied once (scripts/k8s-bootstrap.sh prod --values ~/platform-config/bootstrap-values-prod.yaml;
 # wiki/infrastructure.md).
@@ -195,8 +199,8 @@ docker push <registry>/<release>-frontend:1.2.3-prod-abc1234
 helm upgrade --install <release> charts/app --server-side=true --force-conflicts \
   -f charts/app/values.prod.yaml \
   -n <release>-prod \
-  --set images.backend.tag=1.2.3-prod-abc1234 \
-  --set images.frontend.tag=1.2.3-prod-abc1234
+  --set images.backend.digest="${BACKEND_DIGEST}" \
+  --set images.frontend.digest="${FRONTEND_DIGEST}"
 
 # Verify rollout
 kubectl -n <release>-prod rollout status deployment/<release>-backend
@@ -233,13 +237,15 @@ kubectl -n <release>-<environment> get pdb
 ### Verify Deployment
 
 ```bash
-# Check the image digest in the registry (needs a login to ghcr.io)
-docker buildx imagetools inspect ghcr.io/<owner>/<repo>/backend:1.2.3-prod-abc1234
+# The image each running Pod was started from: <repository>@sha256:<digest>
+kubectl -n <release>-<environment> get pods \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[*].image}{"\n"}{end}'
 
-# Verify Kubernetes deployments (backend and frontend)
-kubectl -n <release>-<environment> get deployments
-kubectl -n <release>-<environment> get pods
+# The digests that the release built (a line <ID>_IMAGE_DIGEST=sha256:... for each image)
+gh release download vX.Y.Z --pattern image-digests.env --output -
 ```
+
+The backend's and the frontend's digests must be those of the file. A push to `main` makes no release: its digests are in the `image-digests` artifact of its release run.
 
 ### Monitor
 
@@ -260,3 +266,5 @@ A failed verify or smoke step rolls back by itself, to the recorded revision. Fo
 [`deploy-ops`](../.github/workflows/deploy-ops.yml) workflow from the Actions tab: pick the environment,
 the operation `rollback`, an optional numeric `revision` (empty means the previous one), and type
 `ROLLBACK` in `confirm`.
+
+A rollback does not roll back the database: the older release runs on the newer schema ([Migration Runner](./database.md#migration-runner)).

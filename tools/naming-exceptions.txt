@@ -137,3 +137,6 @@ N4.3 Makefile:test-integration  # class B alias of integration-test: kept for on
 N4.3 Makefile:test-live  # class B alias of live-test: kept for one minor release (CHANGELOG Deprecated)
 N4.3 Makefile:test-unit  # class B alias of unit-test: kept for one minor release (CHANGELOG Deprecated)
 N3.3 scripts/ci/local-loop-check.sh:DOCKER_HOST  # upstream name: Docker's own, kept for the steps' empty HOME
+# The requirements of a cluster, asked before anything of the service is on it; k8s-* targets act on the release.
+N4.1 Makefile:cluster-check  # about the cluster itself, not about this release (wiki/cluster-requirements.md)
+N4.1 Makefile:cluster-probe  # about the cluster itself, not about this release (wiki/cluster-requirements.md)

@@ -6,11 +6,5 @@
 
 ## Claude Code specifics
 
-- **Scoped skills are NOT auto-loaded.** This repo has no `.claude/` directory, so the skills under
-  `agent/skills/` (`add-supply-chain-scanner`, `quality-gates`) are a **transfer bundle**, not
-  session config. To use one:
-  - Install it into your user skills dir once: `cp -r agent/skills/<skill> ~/.claude/skills/`, or
-  - Invoke it by name in a session: `/skill <skill>` (e.g. `/skill quality-gates`,
-    `/skill add-supply-chain-scanner`).
-- Everything else you need — commands, mandatory rules, pitfalls, where depth lives — is in
-  [`AGENTS.md`](./AGENTS.md). Start there.
+- **The skills under `agent/skills/` are not loaded by themselves.** How to install one, and everything else (commands,
+  rules, where depth lives), is in [`AGENTS.md`](./AGENTS.md#where-depth-lives). Start there.

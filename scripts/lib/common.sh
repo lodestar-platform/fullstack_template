@@ -603,7 +603,7 @@ lib_refuse_old_env() {
   [[ "${1:-}" != production ]] || LIB_EXIT=2 die "the environment production is now called prod: use prod (see wiki/upgrade-to-v5.md)"
 }
 
-# require_kube — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
+# require_kube [KUBECTL-ARG...] — kubectl present AND a cluster reachable: one `get --raw /version` within the request limit,
 # and the answer must be a Kubernetes version document. This script never repeats it (client-go itself repeats a
 # request that gets a Retry-After). kubectl's own error and the answer are never printed (they hold the server's
 # address). --request-timeout does not cover a kubeconfig sign-in plugin, so where `timeout` exists the call runs
@@ -620,7 +620,7 @@ require_kube() {
   local probe=0
   timeout --foreground -k 5 1 true >/dev/null 2>&1 || probe=$?
   [[ "${probe}" -eq 0 || "${probe}" -eq 124 ]] && guard=(timeout --foreground -k 5 "$((DEPLOY_REQUEST_TIMEOUT_SECONDS + 5))")
-  out="$(run_read ${guard[@]+"${guard[@]}"} kubectl --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
+  out="$(run_read ${guard[@]+"${guard[@]}"} kubectl "$@" --request-timeout="${DEPLOY_REQUEST_TIMEOUT_SECONDS}s" get --raw /version 2>/dev/null </dev/null)" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     die "the Kubernetes cluster did not answer within ${DEPLOY_REQUEST_TIMEOUT_SECONDS} seconds or refused the request (a sign-in that needs you also ends here); run kubectl get --raw /version to see why. Are credentials/context set?"
   fi
@@ -884,6 +884,24 @@ run_sh() {
   local rc=$?
   _LIB_WRAP_ARGV=("${prev_argv[@]}")
   return "${rc}"
+}
+
+# is_local_context NAME — true for a cluster on this machine: minikube's, a kind one (kind-...), docker-desktop,
+# rancher-desktop, k3d-... or colima. The one list; any other context gets a question first.
+is_local_context() {
+  case "$1" in
+    minikube | kind-* | docker-desktop | rancher-desktop | k3d-* | colima) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# pin_kube_context NAME DIR — every later kubectl and helm, also of a script started from here, goes to context NAME,
+# whatever another shell makes current meanwhile: a kubeconfig in DIR that holds nothing but current-context comes
+# first in KUBECONFIG, and the first file that names a current context wins. Nothing of the caller's files is copied.
+pin_kube_context() {
+  local name="${1//\\/\\\\}"
+  printf 'apiVersion: v1\nkind: Config\ncurrent-context: "%s"\n' "${name//\"/\\\"}" >"$2/context.yaml"
+  export KUBECONFIG="$2/context.yaml:${KUBECONFIG:-${HOME-}/.kube/config}"
 }
 
 # ---------------------------------------------------------------------------

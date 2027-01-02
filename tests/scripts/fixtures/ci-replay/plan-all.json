@@ -4,6 +4,7 @@
 {"job":"security/CI/codeql-1         ","jobID":"codeql","matrix":{"language":"python"},"jobResult":"success"}
 {"job":"security/CI/advisory-3       ","jobID":"advisory","matrix":{"category":"checkov","id":"checkov","sarif":"iac/iac.sarif","script":"scan-iac.sh"},"jobResult":"success"}
 {"job":"CI/hadolint  ","jobID":"hadolint","matrix":{},"jobResult":"success"}
+{"job":"CI/docs-style","jobID":"docs-style","matrix":{},"jobResult":"success"}
 {"job":"security/CI/codeql-2         ","jobID":"codeql","matrix":{"language":"javascript-typescript"},"jobResult":"success"}
 {"job":"CI/repo      ","jobID":"repo","matrix":{},"jobResult":"success"}
 {"job":"chart/CI/chart","jobID":"chart","matrix":{},"jobResult":"success"}

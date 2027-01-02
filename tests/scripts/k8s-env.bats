@@ -22,6 +22,11 @@ setup() {
   cat >"${B}/helm" <<'STUB'
 #!/usr/bin/env bash
 { printf 'helm'; printf ' %q' "$@"; echo; } >> "$LOG"
+# STUB_SWITCH: the first render after the question is when "someone" switches the current context.
+if [[ -n "${STUB_SWITCH-}" ]]; then
+  [[ "$1 ${2-}" != "template bootstrap" ]] || echo "current-context: other-ctx" > "$STUB_KUBECONFIG"
+  [[ "$1" != upgrade ]] || echo "helm upgrade -> $("$STUB_SWITCH")" >> "$LOG.ctx"
+fi
 case "$1 ${2-}" in
   "get manifest" | template\ * | upgrade\ * | status\ * | history\ * | uninstall\ *) ;;
   *) echo "stub helm: unexpected: $*" >&2; exit 99 ;;
@@ -78,6 +83,13 @@ STUB
   cat >"${B}/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "kubectl $*" >> "$LOG"
+# STUB_SWITCH: the context each write and wait goes to, as kubectl picks it: the first file of KUBECONFIG with one.
+if [[ -n "${STUB_SWITCH-}" ]]; then
+  case " $* " in
+    *" config current-context "*) "$STUB_SWITCH"; exit 0 ;;
+    *" apply "* | *" rollout "* | *" wait "*) echo "kubectl $* -> $("$STUB_SWITCH")" >> "$LOG.ctx" ;;
+  esac
+fi
 [[ "$*" != *"apply -f -" ]] || sed 's/^/stdin: /' >> "$LOG"
 case "$*" in *" --raw /version"*) echo '{"gitVersion":"v1.30.0"}'; exit 0 ;; esac
 [[ "$1" != --context ]] || shift 2
@@ -95,6 +107,8 @@ STUB
   chmod +x "${B}"/*
   export PATH="${B}:${PATH}" LIB_TS=0 NO_COLOR=1
   unset LIB_BREAK_GLASS
+  # The stub context is not a local one, so apply asks; most tests are about what follows the answer.
+  export LIB_ASSUME_YES=true
   # A stored Namespace document, named as Helm stores it: what only an older chart's release holds.
   NS_DOC=$'---\nkind: Namespace\nmetadata:\n  name: svc-dev'
 }
@@ -1054,4 +1068,62 @@ unchanged() { run ! grep -Eq '^(helm (upgrade|template bootstrap)|kubectl apply)
   run bash "${SCRIPT}" wait --env qa --release shop
   [ "${status}" -eq 0 ]
   grep -q "^kubectl -n shop-qa rollout status deployment/shop-frontend " "${LOG}"
+}
+
+# ---- The question before the first write on a context that is not local ------------------------
+
+# writes — the calls that change the cluster.
+writes() { grep -E '^(kubectl apply|helm upgrade)' "${LOG}" || true; }
+
+@test "apply on a context that is not local, with no terminal and no --yes, exits 2 and writes nothing" {
+  unset LIB_ASSUME_YES
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"pass --yes"* ]]
+  [ -z "$(writes)" ]
+}
+
+@test "apply asks with the context and the environment: no stops before any write, yes and --yes apply" {
+  unset LIB_ASSUME_YES
+  local tty="${BATS_TEST_TMPDIR}/tty"
+  printf 'n\n' >"${tty}"
+  LIB_TEST_ONLY_TTY_DEVICE="${tty}" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 1 ]
+  grep -q "context stub-ctx is not a local cluster: apply env qa (release svc) to namespace svc-qa?" "${tty}"
+  [ -z "$(writes)" ]
+  printf 'y\n' >"${tty}"
+  LIB_TEST_ONLY_TTY_DEVICE="${tty}" run bash "${SCRIPT}" apply --env qa --release svc --no-wait
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
+  : >"${LOG}"
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env qa --release svc --no-wait --yes
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
+}
+
+@test "apply on a local context asks nothing" {
+  unset LIB_ASSUME_YES
+  sed -i.bak 's/echo stub-ctx ;;/echo kind-stub ;;/' "${BATS_TEST_TMPDIR}/bin/kubectl"
+  LIB_TEST_ONLY_TTY_DEVICE="${BATS_TEST_TMPDIR}/no-such-tty" run bash "${SCRIPT}" apply --env local --release svc --no-wait
+  [ "${status}" -eq 0 ]
+  [ -n "$(writes)" ]
+}
+
+@test "a current context switched after the question moves no call of apply" {
+  export STUB_KUBECONFIG="${BATS_TEST_TMPDIR}/kubeconfig" STUB_SWITCH="${B}/current"
+  export KUBECONFIG="${STUB_KUBECONFIG}"
+  echo "current-context: stub-ctx" >"${STUB_KUBECONFIG}"
+  cat >"${B}/current" <<'STUB'
+#!/usr/bin/env bash
+IFS=:
+for f in $KUBECONFIG; do sed -n 's/^current-context: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f" | grep . && exit; done
+STUB
+  chmod +x "${B}/current"
+  run bash "${SCRIPT}" apply --env qa --release svc
+  [ "${status}" -eq 0 ]
+  grep -q "current-context: other-ctx" "${STUB_KUBECONFIG}" # the switch did happen
+  grep -q "^helm upgrade -> stub-ctx$" "${LOG}.ctx"
+  grep -q "^kubectl apply -f - -> stub-ctx$" "${LOG}.ctx"
+  grep -q "rollout status .* -> stub-ctx$" "${LOG}.ctx"
+  run ! grep -v -- "-> stub-ctx$" "${LOG}.ctx"
 }

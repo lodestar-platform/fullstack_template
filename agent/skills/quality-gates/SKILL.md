@@ -1,13 +1,13 @@
 ---
 name: quality-gates
-description: Run the Fullstack template's full code-quality gates before any commit, push, or pull request - backend ruff (format + lint), mypy type-check, and pytest unit/integration/e2e/live; frontend prettier, ESLint, TypeScript type-check (tsc), and Vitest. Trigger this skill whenever a change is made to the backend (src/, tests/) or frontend (frontend-nextjs/) and it must be verified clean, or the user says "check / lint / test / format / type-check my code", "run the gates / quality checks / commit checks", "make sure the tests pass", "does this pass ruff/mypy", or "before I commit / open a PR / push" - even when they name no specific tool or file. Do NOT trigger for writing new tests, debugging a crashing process, fixing a single lint error, answering ruff/mypy/config questions, viewing coverage, or setting up a venv / installing deps. Covers both backend and frontend; a green backend does not excuse a skipped frontend.
+description: Run the Fullstack template's full code-quality gates before any commit, push, or pull request - backend ruff (format + lint), mypy type-check, and pytest unit/integration/e2e/live; prettier, ESLint, type-check and Vitest for both frontends (Next.js and Astro). Trigger this skill whenever a change is made to the backend (src/, tests/) or a frontend (frontend-nextjs/, frontend-astro/) and it must be verified clean, or the user says "check / lint / test / format / type-check my code", "run the gates / quality checks / commit checks", "make sure the tests pass", "does this pass ruff/mypy", or "before I commit / open a PR / push" - even when they name no specific tool or file. Do NOT trigger for writing new tests, debugging a crashing process, fixing a single lint error, answering ruff/mypy/config questions, viewing coverage, or setting up a venv / installing deps. Covers both backend and frontend; a green backend does not excuse a skipped frontend.
 compatibility: bash, make, ruff, mypy, pytest, pnpm, tsc, vitest; GitHub Actions (the shared CI that `.github/workflows/ci.yml` calls).
 ---
 
 # Quality Gates
 
-The standard operating procedure after **any** change to the backend (`src/`, `tests/`) or frontend
-(`frontend-nextjs/`), and before every commit or pull request (PR). Green here means green in CI — these
+The standard operating procedure after **any** change to the backend (`src/`, `tests/`) or a frontend
+(`frontend-nextjs/`, `frontend-astro/`), and before every commit or pull request (PR). Green here means green in CI — these
 are the same commands the GitHub Actions workflows run.
 
 ## Golden rules
@@ -25,13 +25,13 @@ are the same commands the GitHub Actions workflows run.
 
 ```bash
 # ---------- BACKEND (run from repo root) ----------
-make check                 # drift + ruff format --check + ruff check + mypy + env-docs (read-only)
+make check                 # outdated tools + ruff format --check + ruff check + mypy + env-docs (read-only)
 make unit-test                     # unit tests only (default marker filter)
 make integration-test              # integration suite
 make e2e-test                      # e2e suite (ASGI in-process)
 make live-test                     # live suite (needs a running full stack)
 
-# ---------- FRONTEND (run from frontend-nextjs/) ----------
+# ---------- FRONTEND (run from frontend-nextjs/, and the same from frontend-astro/) ----------
 pnpm run format-check && pnpm run lint && pnpm run typecheck && pnpm run test
 ```
 
@@ -51,7 +51,8 @@ files) before `make check`.
 | Live | `make live-test` | `pytest tests/ -m live -o addopts="" -v` | shared CI / `live` |
 
 Notes:
-- `make check` bundles drift-check + format-check + lint + mypy + env-docs-check (read-only, safe for
+
+- `make check` bundles tools-outdated + format-check + lint + mypy + env-docs-check (read-only, safe for
   a git hook). `make fmt` rewrites files (formats, fixes lint, regenerates env-docs).
 - `mypy` runs with no path args because `pyproject.toml` sets `files = ["src", "tests"]` under
   `[tool.mypy]` (strict; `mypy_path = "src"`), so the config drives the scope — no path args needed.
@@ -88,17 +89,30 @@ Next.js 16 / React / TypeScript. Run from the `frontend-nextjs/` directory.
 | E2E (playwright) | `pnpm run test:e2e` | `playwright test` | shared CI (config/discovery only); the real run is its live suite |
 
 Notes:
+
 - In CI the frontend gates are the shared CI's. Locally, run `pnpm run build` before the unit tests to find a
   broken production build first.
 - The full browser E2E runs in the shared CI's live suite against a started stack.
+
+### The static frontend (`frontend-astro/`)
+
+The same scripts, run from `frontend-astro/`: `format-check`, `lint`, `typecheck` (`astro check`), `test`
+(`vitest run`), `build` (`astro build`, then the server configuration) and `test:e2e`.
+
+### A project without a frontend (`frontend.kind: none`)
+
+`frontend.kind` says what a release runs, not what is checked. The gates of every folder that `frontends:` of
+`project.yaml` names still run, so no gate falls away by setting `none`. A folder you remove
+([Removing Astro](../../../wiki/frontend-choice.md#removing-astro)) takes its gates with it. A change to the API still
+needs `make openapi-drift-check`, which covers each frontend folder's typed client.
 
 ## What "green" means
 
 - **ruff format --check**: no files need reformatting.
 - **ruff check**: no lint violations.
 - **mypy**: no type errors (strict mode).
-- **pytest**: exit 0; CI adds `--maxfail=1`. Coverage is measured (`--cov-fail-under=85` via
-  `make unit-test`) but is not a hard gate in the default pipeline.
+- **pytest**: exit 0. `make unit-test` also fails below the coverage threshold of `pyproject.toml`
+  (`[tool.coverage.report]`, `fail_under`).
 - **prettier / eslint / tsc**: exit 0, no complaints.
 - **vitest**: all tests pass.
 
@@ -115,3 +129,5 @@ marker ran.
 - CI workflows / jobs / gates: [`wiki/ci-cd.md`](../../../wiki/ci-cd.md).
 - Adding a supply-chain scanner (a separate concern from code-quality): the `add-supply-chain-scanner`
   skill.
+
+Last checked: 2026-12-29

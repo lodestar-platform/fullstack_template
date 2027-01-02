@@ -1,8 +1,9 @@
 name: Cluster access
 description: >-
   Point kubectl and Helm at the target cluster. Mode gke logs in with Workload Identity Federation
-  and fetches credentials through the DNS-based endpoint; mode kubeconfig decodes an environment
-  secret into a 0600 file. The calling job must declare an environment (and, for gke, id-token: write).
+  and fetches credentials through the DNS-based endpoint; mode kubeconfig checks and masks an environment
+  secret and writes it into a 0600 file. The calling job must declare an environment (and, for gke,
+  id-token: write), and in kubeconfig mode removes $RUNNER_TEMP/kubeconfig at its end.
 
 inputs:
   mode:
@@ -24,7 +25,7 @@ inputs:
     description: GKE cluster region or zone (gke mode)
     default: ""
   kubeconfig_b64:
-    description: Base64 kubeconfig, from the environment secret KUBECONFIG_B64 (kubeconfig mode)
+    description: Base64 kubeconfig, from an environment secret (kubeconfig mode)
     default: ""
 
 runs:
@@ -82,9 +83,7 @@ runs:
       shell: bash
       env:
         KUBECONFIG_B64: ${{ inputs.kubeconfig_b64 }}
-      # GITHUB_ENV gets only the fixed kubeconfig path, never input or secret data.
-      run: | # zizmor: ignore[github-env]
-        umask 077
-        base64 -d <<<"${KUBECONFIG_B64}" > "${RUNNER_TEMP}/kubeconfig"
-        chmod 600 "${RUNNER_TEMP}/kubeconfig"
-        echo "KUBECONFIG=${RUNNER_TEMP}/kubeconfig" >> "$GITHUB_ENV"
+      # The script refuses all but one token login, masks the server, token and certificate before it
+      # prints anything else, writes $RUNNER_TEMP/kubeconfig (0600) and gives GITHUB_ENV that fixed path.
+      # The calling job removes the file at its end.
+      run: python3 -I "${GITHUB_ACTION_PATH}/../../../scripts/ci/kubeconfig_login.py"

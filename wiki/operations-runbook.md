@@ -58,7 +58,8 @@ This runbook covers day-to-day operational tasks for running the service on Kube
 
 ```bash
 # 1. Verify the image is in the registry (or, for local/minikube, built into the node daemon).
-docker pull <registry>/<release>:<tag>
+docker pull ghcr.io/<owner>/<repo>/backend:<tag>
+docker pull ghcr.io/<owner>/<repo>/frontend:<tag>
 
 # 2. Deploy + verify the whole stack (secrets → apply → wait → in-cluster checks) in one command.
 #    Reads charts/app/values.<environment>.yaml; the migration runs as a per-revision Job.
@@ -82,6 +83,8 @@ kubectl config current-context
 Then run one of these.
 
 Deploy and verify:
+
+On a context that is not local (minikube, `kind-*`, docker-desktop, rancher-desktop, `k3d-*`, colima), both targets below name the context and the environment and ask before the first write. Without a terminal they stop with exit 2, unless `--yes` is given: `DEPLOY_ARGS=--yes` for `k8s-deploy`, `LIB_ASSUME_YES=true` for either.
 
 ```bash
 make k8s-deploy DEPLOY_ENV=<env>
@@ -197,8 +200,6 @@ helm get manifest <release> -n <release>-<environment> --revision <revision> \
   | kubectl -n <release>-<environment> apply -l app.kubernetes.io/component=migration -f -
 ```
 
-
-
 **First install failed?** Helm uninstalls a failed first install, so the retry is revision 1 again and renders
 the same Job name; Helm would adopt the kept, Failed Job and the retry would fail at once. `deploy-env.sh` deletes
 this release's Failed migration Jobs before a first install. By hand:
@@ -239,14 +240,23 @@ So a fix made by hand during an incident is temporary, or lingers where you didn
 
 ### Manual Scaling
 
-A manual scale lasts until the next deploy when the HPA is off (the chart sets `replicas`; [Hand edits and the next deploy](#hand-edits-and-the-next-deploy)). With the HPA on, the chart sets no `replicas`, so the HPA owns the count and the deploy leaves it.
+Before you raise the count, check that the database takes the connections of that many Pods ([Timeouts and pool sizing](./database.md#timeouts-and-pool-sizing)).
+
+With the HPA on (`get hpa` lists it), raise its floor. It takes a `kubectl scale` back.
 
 ```bash
-# Scale backend to 5 replicas
-kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=5
+# At least this many backend Pods (not above the HPA's maxReplicas; for that, set both: "When to Override HPA")
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<replicas>}}'
+```
 
-# Scale frontend to 3 replicas
-kubectl -n <release>-<environment> scale deployment/<release>-frontend --replicas=3
+The next deploy puts the values' range back; to keep the new floor, set `hpa.backend.minReplicas` in `values.<environment>.yaml`. The frontend is the same with `<release>-frontend` and `hpa.frontend`.
+
+Only for a release without an HPA (the chart then sets `replicas`, and the next deploy sets it again, [Hand edits and the next deploy](#hand-edits-and-the-next-deploy)):
+
+```bash
+kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=<replicas>
+kubectl -n <release>-<environment> scale deployment/<release>-frontend --replicas=<replicas>
 ```
 
 ### HPA (Horizontal Pod Autoscaler)
@@ -274,7 +284,7 @@ PDB ensures minimum availability during voluntary disruptions:
 kubectl -n <release>-<environment> get pdb
 
 # PDB configuration:
-# minAvailable: 1 for both backend and frontend
+# minAvailable comes from pdb in values.<environment>.yaml; at 0 a drain may stop every Pod
 ```
 
 ### When to Override HPA
@@ -286,13 +296,16 @@ Override HPA in these scenarios:
 - **Cost optimization** — Reduce min replicas during off-hours
 
 ```bash
-# Temporarily disable HPA (set min=max)
-kubectl -n <release>-<environment> scale deployment/<release>-backend --replicas=2
+# Hold the backend at a fixed size: minimum and maximum equal (kubectl scale alone is undone by the HPA)
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<replicas>,"maxReplicas":<replicas>}}'
 
-# Re-enable HPA
-kubectl -n <release>-<environment> autoscale deployment/<release>-backend \
-  --min=2 --max=10 --cpu-percent=70
+# Give it its range back: hpa.backend.minReplicas and maxReplicas of values.<environment>.yaml
+kubectl -n <release>-<environment> patch hpa <release>-backend --type=merge \
+  -p '{"spec":{"minReplicas":<min>,"maxReplicas":<max>}}'
 ```
+
+The next deploy also puts the values' range back.
 
 ---
 
@@ -369,12 +382,20 @@ The `db_pool_*` gauges come from the live pool at scrape time; the file-SQLite f
 ```bash
 # Access Prometheus UI (if port-forwarded)
 kubectl -n monitoring port-forward svc/prometheus 9090:9090
+```
 
-# Query backend request rate
-# Rate: http_requests_total{service="<release>-backend"}
+In the Prometheus UI (`status` is a class: `2xx`, `4xx`, `5xx`):
 
-# Query error rate
-# Rate: http_requests_total{service="<release>-backend",status=~"5.."}
+```promql
+# Requests a second, by route
+sum by (handler) (rate(http_requests_total{namespace="<release>-<environment>"}[5m]))
+
+# Share of requests answered 5xx
+sum(rate(http_requests_total{namespace="<release>-<environment>",status="5xx"}[5m]))
+  / sum(rate(http_requests_total{namespace="<release>-<environment>"}[5m]))
+
+# Latency in seconds, 95th percentile
+histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_bucket{namespace="<release>-<environment>"}[5m])))
 ```
 
 ### Service Level Objectives
@@ -573,15 +594,17 @@ kubectl -n <release>-<environment> logs <pod-name> --previous
 # Check database pod (if in-cluster)
 kubectl -n <release>-<environment>-db get pods
 
-# Test database connectivity from backend pod
-kubectl -n <release>-<environment> exec <backend-pod> -- \
-  python -c "import asyncpg; print('OK')"
+# Test database connectivity: in one terminal, forward the backend's port
+kubectl -n <release>-<environment> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 
 # Check database logs
 kubectl -n <release>-<environment>-db logs <postgres-pod>
 
-# Verify secret exists
-kubectl -n <release>-<environment> get secret <release>-db-credentials
+# Verify the app's Secret exists (the backend reads DB_USER and DB_PASSWORD from it)
+kubectl -n <release>-<environment> get secret <release>-secret
 ```
 
 ### Ingress Issues
@@ -837,7 +860,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### BackendEndpointsDown
 
-- **Means:** the backend Service has had no ready endpoint for 5 minutes.
+- **Means:** the backend Deployment has had no available Pod for 5 minutes. A Deployment scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** the API is down for every user.
 - **First checks:** `kubectl -n <ns> get pods,endpoints`; an unready Pod's reason (`schema_behind` or
   `schema_missing` waits on the migration: `MigrationJobFailed`).
@@ -846,7 +869,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### FrontendEndpointsDown
 
-- **Means:** the frontend Service has had no ready endpoint for 5 minutes.
+- **Means:** the frontend Deployment has had no available Pod for 5 minutes. A Deployment scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** the web app is down for every user.
 - **First checks:** `kubectl -n <ns> get pods,endpoints` and the frontend Pods' logs.
 - **Fix:** [P1 — Service Down](#p1--service-down); [Rolling Back a Deployment](#rolling-back-a-deployment).
@@ -861,7 +884,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 
 ### PostgreSQLDown
 
-- **Means:** the in-cluster PostgreSQL Service has had no ready endpoint for 5 minutes.
+- **Means:** the in-cluster PostgreSQL StatefulSet has had no ready Pod for 5 minutes. One scaled to 0 on purpose fires too; a deleted one does not.
 - **Impact:** every request that reads the database fails; the backend turns unready.
 - **First checks:** `kubectl -n <db-ns> get pods,pvc` and the PostgreSQL Pod's logs and events.
 - **Fix:** [Database Connection Issues](#database-connection-issues); [Restoring from Backup](#restoring-from-backup)
@@ -994,7 +1017,7 @@ namespace and `<db-ns>` the database namespace (`<ns>-db`).
 1. **Assess scope** — Is it one pod or all pods?
 2. **Check recent deployments** — Did a deployment cause this?
 3. **Rollback if needed** — `helm rollback` ([Rolling Back a Deployment](#rolling-back-a-deployment))
-4. **Scale up if possible** — `kubectl scale --replicas=<N>`
+4. **Scale up if possible** — [Manual Scaling](#manual-scaling)
 5. **Notify stakeholders** — Update status page
 
 **Investigation**:
@@ -1017,7 +1040,7 @@ kubectl -n <release>-<environment> logs -l app.kubernetes.io/name=<release> --ta
 **Actions**:
 
 1. **Check metrics** — Prometheus/Grafana dashboards
-2. **Scale up** — Manual scaling or adjust HPA
+2. **Scale up** — [Manual Scaling](#manual-scaling)
 3. **Check database** — Connection pool, slow queries
 4. **Check external dependencies** — API timeouts, DNS issues
 
@@ -1030,9 +1053,11 @@ kubectl -n <release>-<environment> get hpa
 # Check pod resources
 kubectl -n <release>-<environment> top pods
 
-# Check database connections
-kubectl -n <release>-<environment> exec <backend-pod> -- \
-  python -c "from app.backend.db.engine import ...; print('OK')"
+# Check the database: in one terminal, forward the backend's port
+kubectl -n <release>-<environment> port-forward svc/<release>-backend 8000:8000
+
+# In a second terminal: {"status":"ok"} means the database answers; otherwise "reason" says why
+curl -sS -H 'Host: <release>-backend' http://localhost:8000/api/v1/health
 ```
 
 ### P3 — Non-Critical Issue
@@ -1103,16 +1128,7 @@ A Sealed Secret is re-sealed with `kubeseal` and applied ([Security, Sealed Secr
 
 With the default `DEPLOY_MODE=gke` there is no stored token: each job gets a short-lived Google token through Workload Identity Federation as the environment's deployer service account, which has no key to rotate ([Platform setup](./platform-setup.md#variables-and-secrets)). To cut a deployer off, remove its binding ([GKE Cluster Setup, 12.3](./gke-cluster-setup.md#123-one-deployer-service-account-per-environment)).
 
-With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a long-lived credential, per environment (`dev`, `qa`, `prod`, `preview`). Rotate it in this order, so the old one still works until the new one is proven:
-
-1. Create a new credential for the same deployer identity on the cluster (a new ServiceAccount token, client certificate or your platform's equivalent) and write a kubeconfig that holds it, with a user that can act only in that environment's namespaces ([Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode)). Keep the file outside the clone, mode `0600`.
-2. Set the environment secret from it:
-
-```bash
-base64 < "${NEW_KUBECONFIG}" | tr -d '\n' | gh secret set KUBECONFIG_B64 --env <env> -R <owner>/<repo>
-```
-
-3. Prove a login and the deployer's rights, read-only, and watch it:
+With `DEPLOY_MODE=kubeconfig`, `KUBECONFIG_B64` is a stored credential of `dev`, `qa` or `prod` with an end date, and `DRIFT_KUBECONFIG_B64` that of the drift check. How to make, renew and revoke them: [Platform setup, Kubeconfig mode](./platform-setup.md#kubeconfig-mode). After a renewal of `KUBECONFIG_B64`, prove the login and the deployer's rights, read-only, and watch it:
 
 ```bash
 gh workflow run deploy-ops.yml --ref main -R <owner>/<repo> -f environment=<env> -f operation=check
@@ -1120,7 +1136,7 @@ gh run list --workflow deploy-ops.yml -R <owner>/<repo> --limit 1
 gh run watch <run-id> -R <owner>/<repo> --exit-status
 ```
 
-4. Revoke the old credential on the cluster (delete the old token's Secret or ServiceAccount token, or revoke the old certificate), then delete the new kubeconfig file from disk. A real deploy then uses the new one ([Deploy chain](./ci-cd.md#deploy-chain)).
+**The environment `preview` must never hold one:** the workflow run of any pull request from this repository could read it. If it does, delete it (`gh secret delete KUBECONFIG_B64 --env preview -R <owner>/<repo>`) and revoke its account on the cluster.
 
 The other credentials of the pipeline have their own pages: the Cloudflare tunnel token ([Cloudflare Setup, 8.3, rotating the token](./cloudflare-setup.md#83-run-the-connector-in-the-cluster)), the previews' Access service token (`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`; [Cloudflare Setup, 9.2](./cloudflare-setup.md#92-optional-the-previews-hostnames-access-application-and-service-token)) and the image pull secret of a private GHCR package ([GKE Cluster Setup, 13.4](./gke-cluster-setup.md#134-an-image-pull-secret-for-private-ghcr-images)).
 
