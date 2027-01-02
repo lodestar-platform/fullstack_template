@@ -9,6 +9,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Security
+- **The database admits only its own app's namespace.** Before, its NetworkPolicy admitted every namespace with the label `tier: app-ns`, which every app's namespace carries: on a cluster with two apps, a Pod of one could reach the other's PostgreSQL port, with only the password left in the way. The policy now names the namespace of the release (`app-lib` 1.0.3). Nothing to set. The labels stay: the tunnel's policy reads them.
+- **Argo CD's Applications of the `tenant` chart name their branch in full** (`tenant` 1.1.2), because Argo CD can take a tag of the same short name for a branch. The bootstrap here renders none, so its output is the same.
+
 ## [8.1.2] — 2027-01-02
 
 ### Added

@@ -29,18 +29,18 @@ tests:
       # The render is there: the absence above is not an empty one.
       - containsDocument: {kind: Deployment, apiVersion: apps/v1, any: true}
         documentSelector: {path: kind, value: Deployment, matchMany: true}
-  - it: the database admits the app-ns tier by default
+  - it: the database admits its own release's namespace by name, not a label that other apps share
     documentSelector: {path: '$[?(@.kind == "NetworkPolicy" && @.metadata.name == "svc-pr-7-postgresql-access")]'}
     asserts:
-      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
-      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: app-ns}}
-  - it: a preview's database admits only the preview tier, never another environment's app namespace
+      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {kubernetes.io/metadata.name: svc-preview}}
+      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {kubernetes.io/metadata.name: svc-preview}}
+  - it: a preview's database admits only the preview namespace, never another environment's
     values: [../values.preview.yaml]
     documentSelector: {path: '$[?(@.kind == "NetworkPolicy" && @.metadata.name == "svc-pr-7-postgresql-access")]'}
     asserts:
       - equal: {path: metadata.namespace, value: svc-preview-db}
-      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
-      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {tier: preview-app}}
+      - equal: {path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels', value: {kubernetes.io/metadata.name: svc-preview}}
+      - equal: {path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels', value: {kubernetes.io/metadata.name: svc-preview}}
   - it: the chart's own app namespace (namespaces.create) carries the same tier
     documentSelector: {path: '$[?(@.kind == "Namespace" && @.metadata.name == "svc-preview")]'}
     values: [../values.preview.yaml]

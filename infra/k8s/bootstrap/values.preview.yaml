@@ -6,8 +6,8 @@ tenant:
   # its database namespace. Not a namespace per pull request: Kubernetes RBAC cannot limit namespace
   # creation by name, so that would give the preview deployer cluster-wide namespaces/create.
   environment: preview
-  # Not the other environments' app-ns: their databases admit only app-ns, so no preview Pod reaches
-  # them, whatever chart a pull request ships (the chart's values.preview.yaml sets the same tier).
+  # A label of its own: a database of a chart before app-lib 1.0.3 admits every app-ns namespace, so no preview Pod
+  # reaches one, whatever chart a pull request ships (the chart's values.preview.yaml sets the same tier).
   appTier: preview-app
   sharedServiceAccount: true
   # Its own identity, bound in the two preview namespaces only (on GKE, the preview environment's
