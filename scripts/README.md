@@ -9,9 +9,7 @@ same conventions so they compose into a predictable workflow.
 > They favour clear output and safety (dry-runs, confirmations, no leaked
 > secrets) over raw speed.
 >
-> The CI helpers in `scripts/ci/` are documented with the jobs that run them
-> ([CI/CD](../wiki/ci-cd.md)); the toolchain scripts (`tools.sh`, `pins-refresh.sh`)
-> with the pins ([Getting started](../wiki/getting-started.md), `mise.toml`, `tools/pins.tsv`).
+> What every other script is for (checks, deploys, releases): [the second list](#every-other-script).
 
 ---
 
@@ -452,6 +450,135 @@ carry only stable identity (`app.kubernetes.io/name` + `instance`), never
 > **The `k8s/` Kustomize tree was removed** — the operational
 > surface is fully Helm-driven and no longer reads it. The tree survives in git
 > history if the manifests ever need to be recovered.
+
+---
+
+## Every other script
+
+The scripts above work on a cluster. These do the rest; most run through `make` ([the targets](../wiki/make-targets.md)) or in CI
+([the jobs](../wiki/ci-cd.md)). Each file starts with its usage. The security scanners have [their own page](../infra/security/local/README.md).
+
+### For the project
+
+| Script | What it is for |
+| --- | --- |
+| [`tools.sh`](tools.sh) | installs the pinned tools |
+| [`pins-refresh.sh`](pins-refresh.sh) | checks or refreshes the pinned checksums |
+| [`pins_refresh.py`](pins_refresh.py) | the work of `pins-refresh.sh` |
+| [`ci-replay.sh`](ci-replay.sh) | says which CI jobs a pull request starts, and runs one here |
+| [`renovate-local.sh`](renovate-local.sh) | shows what Renovate would propose |
+| [`github-settings.sh`](github-settings.sh) | the repository settings as code; a dry run unless told otherwise |
+| [`render-admission-policy.sh`](render-admission-policy.sh) | prints the admission policies for your repository |
+| [`gen_env_docs.py`](gen_env_docs.py) | writes the list of environment variables in the wiki |
+| [`swagger-ui-sri.sh`](swagger-ui-sri.sh) | prints the integrity hashes of a Swagger UI release |
+| [`chart_schema.py`](chart_schema.py) | writes the schemas of the chart |
+| [`check_thin_chart.py`](check_thin_chart.py) | checks that the chart only uses its library |
+| [`skeleton.sh`](skeleton.sh) | the start of a new script ([how to write one](../wiki/scripts.md)) |
+| [`infra/adapt/adopt.sh`](../infra/adapt/adopt.sh) | makes this template your project |
+| [`infra/adapt/adopt_stamp.py`](../infra/adapt/adopt_stamp.py) | the work of `adopt.sh` |
+| [`infra/adapt/upgrade-merge.sh`](../infra/adapt/upgrade-merge.sh) | prepares the merge of a later template release |
+| [`infra/runtime/entrypoint.sh`](../infra/runtime/entrypoint.sh) | starts the app, in a container and on your computer |
+
+### Checks
+
+A red check names its script.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/tasks.sh`](ci/tasks.sh) | runs the project's own jobs, such as `make ci-lint` |
+| [`ci/changes.sh`](ci/changes.sh) | which jobs a pull request starts |
+| [`ci/hadolint.sh`](ci/hadolint.sh) | Dockerfiles |
+| [`ci/shell-lint.sh`](ci/shell-lint.sh) | shell scripts |
+| [`ci/docs_shell_lint.py`](ci/docs_shell_lint.py) | commands in the guides paste safely |
+| [`ci/squawk.sh`](ci/squawk.sh) | the SQL of the migrations |
+| [`ci/oasdiff.sh`](ci/oasdiff.sh) | breaking changes of the API |
+| [`ci/check-secrets.sh`](ci/check-secrets.sh) | real values in Secret templates |
+| [`ci/check_secrets.py`](ci/check_secrets.py) | the work of `check-secrets.sh` |
+| [`ci/check-placeholder-leftovers.sh`](ci/check-placeholder-leftovers.sh) | leftovers of the template in an adopted project |
+| [`ci/check-pnpm-version.mjs`](ci/check-pnpm-version.mjs) | the pnpm in use is the pinned one |
+| [`ci/nested-actions-check.sh`](ci/nested-actions-check.sh) | actions called by actions are allowed |
+| [`ci/shared-ci-from-base.sh`](ci/shared-ci-from-base.sh) | a pull request cannot choose its own shared CI |
+| [`ci/lighthouse-assert.sh`](ci/lighthouse-assert.sh) | the Lighthouse budgets |
+| [`ci/run-bats.sh`](ci/run-bats.sh) | runs bats files side by side |
+| [`ci/kubeconform.sh`](ci/kubeconform.sh) | rendered objects against the schemas |
+| [`ci/kube_schemas.py`](ci/kube_schemas.py) | makes those schemas |
+| [`ci/render-floor.sh`](ci/render-floor.sh) | a render that is too small |
+| [`ci/rules-test.sh`](ci/rules-test.sh) | alert and recording rules |
+| [`ci/yamllint-values.sh`](ci/yamllint-values.sh) | the chart's values files |
+| [`ci/secrets-files-lib.sh`](ci/secrets-files-lib.sh) | the app reads its Secret as files |
+| [`ci/build-image.sh`](ci/build-image.sh) | builds one image |
+| [`ci/image-checks.sh`](ci/image-checks.sh) | user, shell, health and labels of an image |
+| [`ci/image-checks-local.sh`](ci/image-checks-local.sh) | builds every image and runs that check |
+| [`ci/frontend-deployment-id-check.sh`](ci/frontend-deployment-id-check.sh) | a page carries the id of its build |
+| [`ci/grype-findings.sh`](ci/grype-findings.sh) | prints the findings of an image |
+
+### Tries of the whole way
+
+Each works on a copy or a cluster of its own.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/adopted-copy.sh`](ci/adopted-copy.sh) | makes a copy and adopts it, as a new project does |
+| [`ci/remove-astro-check.sh`](ci/remove-astro-check.sh) | the steps that remove the Astro frontend |
+| [`ci/live-suite.sh`](ci/live-suite.sh) | starts the app and runs the live tests |
+| [`ci/stop-stack.sh`](ci/stop-stack.sh) | stops what a live job started |
+| [`ci/kind-forward.sh`](ci/kind-forward.sh) | runs a command against the release on kind |
+| [`ci/local-loop-check.sh`](ci/local-loop-check.sh) | the guide for local development, run for real |
+| [`ci/upgrade-proof.sh`](ci/upgrade-proof.sh) | the upgrade to version 5, with data |
+
+### Deploys and drift
+
+Run by the deploy workflows.
+
+| Script | What it is for |
+| --- | --- |
+| [`ci/deploy-env.sh`](ci/deploy-env.sh) | deploys one environment, checks it, and goes back when the check fails |
+| [`ci/deploy-verify.sh`](ci/deploy-verify.sh) | checks a release after its deploy; only reads |
+| [`ci/deploy-settings-lib.sh`](ci/deploy-settings-lib.sh) | turns the deploy settings into chart values |
+| [`ci/edge-api-host-lib.sh`](ci/edge-api-host-lib.sh) | the name of the API host |
+| [`ci/release-name.sh`](ci/release-name.sh) | prints the release name |
+| [`ci/migration-job-lib.sh`](ci/migration-job-lib.sh) | finds the migration Job and waits for it |
+| [`ci/prod-environment-gate.sh`](ci/prod-environment-gate.sh) | production deploys only from a protected environment |
+| [`ci/preview-cleanup.sh`](ci/preview-cleanup.sh) | removes previews of pull requests |
+| [`ci/kubeconfig_login.py`](ci/kubeconfig_login.py) | checks the cluster login and hides what it holds |
+| [`ci/mask-derived.sh`](ci/mask-derived.sh) | hides parts of a secret in the log |
+| [`ci/drift_gate.py`](ci/drift_gate.py) | says whether the drift check of an environment runs |
+| [`drift_collect.py`](drift_collect.py) | finds what was deployed last |
+| [`ci/drift-render.sh`](ci/drift-render.sh) | renders it again |
+| [`drift.py`](drift.py) | compares it with the cluster; only reads |
+| [`drift_report.py`](drift_report.py) | writes the differences into issues |
+
+### Releases and the weekly scan
+
+| Script | What it is for |
+| --- | --- |
+| [`release/cut-release-pr.sh`](release/cut-release-pr.sh) | writes the changelog of a release pull request |
+| [`release/cut_changelog.py`](release/cut_changelog.py) | the work of `cut-release-pr.sh` |
+| [`release/release_notes.py`](release/release_notes.py) | a release's notes, from the changelog |
+| [`release/licence_summary.py`](release/licence_summary.py) | the licences of a release in one file |
+| [`release/push-chart.sh`](release/push-chart.sh) | pushes the chart |
+| [`rescan_collect.py`](rescan_collect.py) | finds the images to scan again |
+| [`ci/rescan-scan.sh`](ci/rescan-scan.sh) | scans one of them |
+| [`rescan_report.py`](rescan_report.py) | writes the findings into issues |
+
+### Shared parts
+
+Used by other scripts.
+
+| Script | What it is for |
+| --- | --- |
+| [`lib/kind.sh`](lib/kind.sh) | the name and the files of the local cluster |
+| [`lib/kind-release.sh`](lib/kind-release.sh) | a release on that cluster |
+| [`lib/manifest.sh`](lib/manifest.sh) | reads a Helm manifest |
+| [`lib/stateful.sh`](lib/stateful.sh) | stops an upgrade that would replace the database |
+| [`lib/sha256.sh`](lib/sha256.sh) | prints a checksum |
+| [`lib/yq.sh`](lib/yq.sh) | checks the version of yq |
+| [`ci/retry.sh`](ci/retry.sh) | repeats a command that needs the network |
+| [`ci/hook-run.sh`](ci/hook-run.sh) | runs a git hook with the pinned tools |
+| [`ci/playwright-deps.sh`](ci/playwright-deps.sh) | installs the browser's system packages on a runner |
+| [`ci/replay_results.py`](ci/replay_results.py) | reads the result of a replayed job |
+| [`safe_extract.py`](safe_extract.py) | unpacks an archive without leaving its folder |
+| [`docker/debian-fixes.sh`](docker/debian-fixes.sh) | adds Debian's fixes to an image |
 
 ---
 

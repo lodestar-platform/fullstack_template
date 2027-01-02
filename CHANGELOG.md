@@ -9,6 +9,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 <!-- Future changes accumulate here. When cutting a release, rename this heading to the
      version + date and open a fresh [Unreleased] above it (see wiki/releasing.md). -->
 
+### Added
+
+- **A list of every script** in [scripts/README.md](scripts/README.md): one line that says what each is for, also for the checks, deploys and releases, which the page left out. A test keeps the template's list complete; it is skipped in an adopted copy.
+
+  **When adopting:** nothing to do.
+
 ## [8.1.1] — 2027-01-02
 
 ### Added
