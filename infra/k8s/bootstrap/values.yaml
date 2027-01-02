@@ -17,8 +17,8 @@ tenant:
   # "" => <release>-<environment>. The database namespace is <namespace>-<dbSuffix>, as the chart derives it.
   namespace: ""
   dbSuffix: db
-  # The app namespace's `tier` label, which the chart's database NetworkPolicy admits: the chart's
-  # namespaces.appTier for this environment (a test keeps the two equal).
+  # The app namespace's `tier` label: the chart's namespaces.appTier for this environment (a test keeps the two
+  # equal). The tunnel's NetworkPolicy reads it; the database's admits the app's namespace by its name.
   appTier: app-ns
   # true: also create the app's ServiceAccount, rendered from the chart's templates/serviceaccount.yaml
   # (the preview namespace: its releases share one, and the chart there runs with serviceAccount.create false).

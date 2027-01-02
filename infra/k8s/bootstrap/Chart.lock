@@ -1,6 +1,6 @@
 dependencies:
 - name: tenant
   repository: oci://ghcr.io/lodestar-platform/charts
-  version: 1.1.1
-digest: sha256:b484b1c727bf305ff85aed88168487ca680b05b34deec1d08749a2a4cd64c8b4
-generated: "2027-01-02T05:17:37.292694573Z"
+  version: 1.1.2
+digest: sha256:094a01decd4822cc457bec56b169ab29bd535b14104319cd49bf237cad7c76ce
+generated: "2027-01-02T12:19:32.778773875+01:00"

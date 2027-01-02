@@ -683,7 +683,8 @@ database's credentials from files, as the StatefulSet does, and runs
 
 ### NetworkPolicy for Database
 
-Restrict database access to backend and migration pods:
+Restrict database access to the backend and migration pods of the app's own namespace. Kubernetes itself writes the label
+`kubernetes.io/metadata.name`, so another app on the same cluster is not admitted, whatever labels its Pods carry:
 
 ```yaml
 # app-lib/templates/_db-network-policy.tpl
@@ -703,7 +704,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              tier: app-ns
+              kubernetes.io/metadata.name: <release>-<environment>
           podSelector:
             matchLabels:
               app.kubernetes.io/component: backend
@@ -714,7 +715,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              tier: app-ns
+              kubernetes.io/metadata.name: <release>-<environment>
           podSelector:
             matchLabels:
               app.kubernetes.io/component: migration

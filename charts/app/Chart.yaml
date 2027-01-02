@@ -20,4 +20,4 @@ keywords:
 # The standard objects come from the library chart app-lib, by exact version. Its package is committed
 # below charts/, so a render needs no network.
 dependencies:
-  - {name: app-lib, version: 1.0.2, repository: "oci://ghcr.io/lodestar-platform/charts"}
+  - {name: app-lib, version: 1.0.3, repository: "oci://ghcr.io/lodestar-platform/charts"}

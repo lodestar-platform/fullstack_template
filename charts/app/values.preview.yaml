@@ -13,8 +13,8 @@ images:
   frontend-astro: {repository: your-service-name-frontend-astro, tag: dev, registry: registry.your-domain.example}
   waf: {repository: your-service-name-waf, tag: dev, registry: registry.your-domain.example}
 
-# The bootstrap stamps this tier on the preview namespace (infra/k8s/bootstrap/values.preview.yaml),
-# so only the preview namespace's Pods reach a preview database, and never another environment's.
+# The bootstrap stamps this tier on the preview namespace (infra/k8s/bootstrap/values.preview.yaml), and the
+# tunnel's policy reads it. The databases do not: each admits its own release's namespace, by name.
 namespaces:
   appTier: preview-app
 

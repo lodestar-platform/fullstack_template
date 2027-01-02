@@ -440,8 +440,9 @@ release name (`DEPLOY_RELEASE`, else `name` in [`project.yaml`](../project.yaml)
 - app ns = `<release>-<env>` — e.g. `<release>-dev`
 - db  ns = `<app-ns>-db`     — e.g. `<release>-dev-db`
 
-Both carry a stable `tier` label (`tier: app-ns` / `tier: db`) that the
-NetworkPolicies select on, so the policies need no per-env editing. Result:
+Both carry a stable `tier` label (`tier: app-ns` / `tier: db`), which the
+tunnel's NetworkPolicy selects on. The database's NetworkPolicy names the app's
+own namespace, which the chart knows, so no policy needs per-env editing. Result:
 `--env dev` puts the app in `<release>-dev` and the database in
 `<release>-dev-db`; production uses `<release>-prod` with an external DB. Switching env on one cluster is idempotent because the selectors
 carry only stable identity (`app.kubernetes.io/name` + `instance`), never
