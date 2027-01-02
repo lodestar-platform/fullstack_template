@@ -5,6 +5,7 @@ for the server (tools/kind-nodes.tsv). Not a test module (pytest collects test_*
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import uuid
@@ -324,6 +326,8 @@ def oci_platform(machine: str) -> str:
 
 
 COPY_ATTEMPTS = 3
+LOAD_ATTEMPTS = 3
+BLOBS = "blobs/sha256/"
 
 
 def _copy_from_node(node_file: str, host_file: str) -> None:
@@ -340,6 +344,58 @@ def _copy_from_node(node_file: str, host_file: str) -> None:
     pytest.fail(f"docker cp gave {copied} of {size} bytes, {COPY_ATTEMPTS} times")
 
 
+def archive_fault(file: str) -> str:
+    """What is wrong with an image archive, or "" for a whole one: every blob has the SHA-256 in
+    its name, and the two files ``docker load`` starts from are there."""
+    names = set()
+    try:
+        with tarfile.open(file, "r:") as tar:
+            for member in tar:
+                names.add(member.name)
+                if not (member.isfile() and member.name.startswith(BLOBS)):
+                    continue
+                data = tar.extractfile(member)
+                assert data is not None
+                digest = hashlib.sha256()
+                while chunk := data.read(1 << 20):
+                    digest.update(chunk)
+                if digest.hexdigest() != member.name[len(BLOBS) :]:
+                    return f"{member.name} has another content"
+    except (tarfile.TarError, OSError) as error:
+        return str(error) or type(error).__name__
+    missing = {"index.json", "manifest.json"} - names
+    return f"no {' and no '.join(sorted(missing))}" if missing else ""
+
+
+def _load_from_node(image: str) -> None:
+    """An image of the node's containerd, loaded into docker. ``docker load`` has ended with
+    "unexpected EOF" on a file of the right size, so the content is checked before it: the
+    output says whether the export or the load was at fault, and both are made again."""
+    platform = oci_platform(docker("exec", NODE, "uname", "-m"))
+    export = ["ctr", "-n", "k8s.io", "images", "export", "--platform", platform]
+    fault = ""
+    for attempt in range(1, LOAD_ATTEMPTS + 1):
+        node_file = f"/var/fst-image-{uuid.uuid4().hex}.tar"
+        try:
+            docker("exec", NODE, *export, node_file, image)
+            with tempfile.TemporaryDirectory() as tmp:
+                host_file = f"{tmp}/image.tar"
+                _copy_from_node(node_file, host_file)
+                fault = archive_fault(host_file)
+                if fault:
+                    fault = f"the node's export is broken: {fault}"
+                else:
+                    load = [_tool("docker"), "load", "--quiet", "--input", host_file]
+                    done = _run_both(load)
+                    if done.returncode == 0:
+                        return
+                    fault = f"docker load failed on a whole archive: {done.stderr.strip()}"
+        finally:
+            docker("exec", NODE, "rm", "-f", node_file, check=False)
+        print(f"{fault} (attempt {attempt} of {LOAD_ATTEMPTS})")
+    pytest.fail(f"{image}: {fault}, {LOAD_ATTEMPTS} times")
+
+
 def push_from_node(image: str, ref: str) -> None:
     """An image the node's containerd holds (one kind loaded) pushed to fst-registry as ``ref``
     (127.0.0.1:<port>/<repository>:<tag>), with a label of its own: the node then holds nothing
@@ -352,28 +408,7 @@ def push_from_node(image: str, ref: str) -> None:
     in the daemon and the reader pauses for a few seconds (``docker load`` does while it ingests a
     layer), ``docker exec`` drops the end of the stream and still exits 0. The file is under /var,
     which is not a tmpfs (``docker cp`` cannot read kind's /tmp and /run)."""
-    platform = oci_platform(docker("exec", NODE, "uname", "-m"))
-    node_file = f"/var/fst-image-{uuid.uuid4().hex}.tar"
-    try:
-        docker(
-            "exec",
-            NODE,
-            "ctr",
-            "-n",
-            "k8s.io",
-            "images",
-            "export",
-            "--platform",
-            platform,
-            node_file,
-            image,
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            host_file = f"{tmp}/image.tar"
-            _copy_from_node(node_file, host_file)
-            docker("load", "--quiet", "--input", host_file)
-    finally:
-        docker("exec", NODE, "rm", "-f", node_file, check=False)
+    _load_from_node(image)
     container = f"fst-push-{ref.rsplit('/', 1)[-1].replace(':', '-')}"
     docker("rm", "-f", container, check=False)
     try:
