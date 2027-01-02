@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
       security-events: write # only the jobs that upload findings to code scanning
-    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@v1.5.0
+    uses: lodestar-platform/pipelines/.github/workflows/reusable-ci.yml@v1.8.1
     with:
       unsigned-base-images: infra/security/local/unsigned-base-images.tsv
       # The shared CI's own list, with kubeconform and its API description: a unit test runs make ci-chart-tests.

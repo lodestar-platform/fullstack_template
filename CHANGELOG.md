@@ -17,6 +17,7 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **The shared CI is at 1.8.1** (from 1.5.0). Its workflows and gates are the same; the release adds tools for deploy repositories.
 - **Tools and images are up to date:** osv-scanner 2.8.1, squawk 2.76.0, Schemathesis 4.36.5, cloudflared 2026.12.2, the newest `debian:13-slim` and `postgres:16-alpine`, and patch versions of the frontends' packages. `docker-compose.yml` now names its database image by digest too.
 
 ### Fixed
