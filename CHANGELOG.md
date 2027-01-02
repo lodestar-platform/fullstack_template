@@ -15,6 +15,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Fixed
+
+- **The kind tests check an image copied out of the node by its content, not only by its size:** `docker load` ended with "unexpected EOF" on a file of the right size. A broken export or a failed load is made again, up to three times, and the output says which of the two it was.
+
+  **When adopting:** nothing to do.
+
 ## [8.1.1] — 2027-01-02
 
 ### Added
