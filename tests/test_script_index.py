@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import posixpath
 import re
 import shutil
 import subprocess
@@ -13,6 +12,8 @@ from pathlib import Path
 import pytest
 
 from tests.utils.template_tree import is_template
+
+pytestmark = pytest.mark.tree_wide
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = re.compile(
@@ -24,7 +25,7 @@ def index_faults(tracked: list[str], page: str) -> list[str]:
     """Scripts without a row, or with more than one. Names are read from the first cell."""
     cells = re.findall(r"^\| (\[`[^|]*) \|", page, re.MULTILINE)
     named = Counter(
-        posixpath.normpath(posixpath.join("scripts", name))
+        name if name.startswith("infra/") else f"scripts/{name}"
         for cell in cells
         for name in re.findall(r"`([^`]+)`", cell)
     )

@@ -474,10 +474,10 @@ The scripts above work on a cluster. These do the rest; most run through `make` 
 | [`chart_schema.py`](chart_schema.py) | writes the schemas of the chart |
 | [`check_thin_chart.py`](check_thin_chart.py) | checks that the chart only uses its library |
 | [`skeleton.sh`](skeleton.sh) | the start of a new script ([how to write one](../wiki/scripts.md)) |
-| [`../infra/adapt/adopt.sh`](../infra/adapt/adopt.sh) | makes this template your project |
-| [`../infra/adapt/adopt_stamp.py`](../infra/adapt/adopt_stamp.py) | the work of `adopt.sh` |
-| [`../infra/adapt/upgrade-merge.sh`](../infra/adapt/upgrade-merge.sh) | prepares the merge of a later template release |
-| [`../infra/runtime/entrypoint.sh`](../infra/runtime/entrypoint.sh) | starts the app, in a container and on your computer |
+| [`infra/adapt/adopt.sh`](../infra/adapt/adopt.sh) | makes this template your project |
+| [`infra/adapt/adopt_stamp.py`](../infra/adapt/adopt_stamp.py) | the work of `adopt.sh` |
+| [`infra/adapt/upgrade-merge.sh`](../infra/adapt/upgrade-merge.sh) | prepares the merge of a later template release |
+| [`infra/runtime/entrypoint.sh`](../infra/runtime/entrypoint.sh) | starts the app, in a container and on your computer |
 
 ### Checks
 
@@ -485,7 +485,7 @@ A red check names its script.
 
 | Script | What it is for |
 | --- | --- |
-| [`ci/tasks.sh`](ci/tasks.sh) | runs the project's own jobs, as `make ci-...` |
+| [`ci/tasks.sh`](ci/tasks.sh) | runs the project's own jobs, such as `make ci-lint` |
 | [`ci/changes.sh`](ci/changes.sh) | which jobs a pull request starts |
 | [`ci/hadolint.sh`](ci/hadolint.sh) | Dockerfiles |
 | [`ci/shell-lint.sh`](ci/shell-lint.sh) | shell scripts |
