@@ -15,6 +15,10 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Changed
+
+- **Tools and images are up to date:** osv-scanner 2.8.1, squawk 2.76.0, Schemathesis 4.36.5, cloudflared 2026.12.2, the newest `debian:13-slim` and `postgres:16-alpine`, and patch versions of the frontends' packages. `docker-compose.yml` now names its database image by digest too.
+
 ### Fixed
 
 - **The kind tests check an image copied out of the node by its content, not only by its size:** `docker load` ended with "unexpected EOF" on a file of the right size. A broken export or a failed load is made again, up to three times, and the output says which of the two it was.

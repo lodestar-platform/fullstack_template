@@ -57,7 +57,7 @@ kyverno-chart	3.10.0	any	https://kyverno.github.io/kyverno/kyverno-3.10.0.tgz	55
 external-secrets-chart	2.15.0	any	https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz	ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
 cert-manager	1.22.0	any	https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml	31988d40b809e2a07393c3fbcb954601bc262fb50e2c6bfb394f8acf57a348fd
 python	3.13	any	uv:python	-
-schemathesis	4.36.4	any	uv:schemathesis	-
+schemathesis	4.36.5	any	uv:schemathesis	-
 yamale	6.1.0	any	uv:yamale	-
 yamllint	1.38.0	any	uv:yamllint	-
 pip-audit	2.10.1	any	uv:pip-audit	-

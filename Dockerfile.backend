@@ -20,7 +20,7 @@ FROM gcr.io/distroless/python3-debian13:latest@sha256:60faad2efce94a847f32e2adbc
 # Each <package>=<version> is fetched from the Debian archive and the runtime stage copies it over the
 # base; the build refuses an entry the base already has (scripts/docker/debian-fixes.sh). Empty is the
 # usual state; when to add or remove one: wiki/containerization.md#debian-fixes-the-base-has-not-shipped-yet.
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS debian-fixes
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS debian-fixes
 # glibc: CVE-2026-19499, CVE-2026-5435, CVE-2026-136270 and CVE-2026-84243 (High), fixed in 2.41-12+deb13u6.
 # MIT Kerberos: CVE-2026-112314, CVE-2026-112320, CVE-2026-112321, CVE-2026-112322, CVE-2026-112323 and
 # CVE-2026-119079 (High), fixed in 1.21.3-5+deb13u2 (its four libraries, which depend on each other's version).
@@ -36,7 +36,7 @@ RUN debian-fixes /base-root /out
 #################################
 # STAGE 1: Build
 #################################
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS py-builder
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS py-builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
