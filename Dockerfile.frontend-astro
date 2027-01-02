@@ -55,7 +55,7 @@ FROM pnpm-${TARGETARCH} AS pnpm
 # Caddy with the file server, headers, rewrite, precompressed files and logging, and nothing else: no proxy.
 # It is built from the go.mod and go.sum in this repository only (-mod=readonly: a missing or changed
 # module fails the build), with the toolchain of this image (GOTOOLCHAIN=local: none is downloaded).
-FROM golang:1.27.5-trixie@sha256:261318a21dda88645cf53c3b637541e430b830b17fe6254b4efad80d352934d2 AS server
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS server
 
 WORKDIR /src
 ENV CGO_ENABLED=0 \
