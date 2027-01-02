@@ -7,4 +7,4 @@ description: Namespaces, quota, LimitRange and the deployer's RBAC for one envir
 type: application
 version: 0.1.0
 dependencies:
-  - {name: tenant, version: 1.1.1, repository: "oci://ghcr.io/lodestar-platform/charts"}
+  - {name: tenant, version: 1.1.2, repository: "oci://ghcr.io/lodestar-platform/charts"}
