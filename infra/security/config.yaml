@@ -55,7 +55,7 @@ tools_pip:
   # (reproducible wheel + PyPI's hash), not a release checksum, so it lives here
   # OUTSIDE the checksum-verified .tools map. Installed inline in the iac_scan job.
   # renovate: datasource=pypi depName=checkov
-  checkov: 3.4.15
+  checkov: 3.4.17
 
 # ---------- DAST ----------
 # The OWASP ZAP baseline image, pinned by tag AND digest (newest stable release at least 7 days old:

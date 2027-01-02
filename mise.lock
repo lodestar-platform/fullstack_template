@@ -368,19 +368,19 @@ url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/86
 provenance = "github-attestations"
 
 [[tools."github:sbdchd/squawk"]]
-version = "2.76.0"
+version = "2.77.0"
 backend = "github:sbdchd/squawk"
-specifiers = ["2.76.0"]
+specifiers = ["2.77.0"]
 
 [tools."github:sbdchd/squawk"."platforms.linux-x64"]
-checksum = "sha256:c69a8e08f32e27a522cb7bacacda682377ea61ec39ff517a4ed795438551fc80"
-url = "https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-linux-x64"
-url_api = "https://api.github.com/repos/sbdchd/squawk/releases/assets/918908357"
+checksum = "sha256:375bf3d208936ea3832a940fbf487f9651d66504b110a8b68cb9619af37d8d77"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-linux-x64"
+url_api = "https://api.github.com/repos/sbdchd/squawk/releases/assets/935630735"
 
 [tools."github:sbdchd/squawk"."platforms.macos-arm64"]
-checksum = "sha256:4a1b667b2f5fb25f6c843c08facbc3ba290c209aa6ab4876f6bb2c8eb86d977b"
-url = "https://github.com/sbdchd/squawk/releases/download/v2.76.0/squawk-darwin-arm64"
-url_api = "https://api.github.com/repos/sbdchd/squawk/releases/assets/918917994"
+checksum = "sha256:056e34f00423f8865a8f6620a926b21c99d90428e4dd39842fdb059b3a7e5af4"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.77.0/squawk-darwin-arm64"
+url_api = "https://api.github.com/repos/sbdchd/squawk/releases/assets/935904722"
 
 [[tools.helm3]]
 version = "3.22.2"
