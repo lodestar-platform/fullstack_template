@@ -19,6 +19,12 @@ All notable changes to this project, following [Keep a Changelog](https://keepac
 
   **When adopting:** nothing to do.
 
+### Fixed
+
+- **Three critical alerts that could never fire** (`BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown`): they read a series that kube-state-metrics does not export by default. With `app-lib` 1.0.2 they read the replicas of the Deployments and of the database's StatefulSet.
+
+  **When adopting:** with `gmp`, re-apply the bootstrap so that the cluster gets the new rules. A workload you keep at 0 replicas on purpose now raises the alert.
+
 ### Security
 
 - **Fixed versions of four packages in both frontends' locks:** `ws`, `js-yaml`, `minimatch` and `@isaacs/nonrecursive-glob-match`, with ten advisories from 30 and 31 December 2026, five of them high. They come in

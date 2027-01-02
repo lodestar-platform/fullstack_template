@@ -772,7 +772,7 @@ an alert that never fires. Which rules need which series, in both flavours:
 |---|---|---|
 | `PodRestartingFrequently`, `PodPendingTooLong`, `PodFailed` | `kube_pod_container_status_restarts_total`, `kube_pod_status_phase` | kube-state-metrics |
 | `HighCPUUsage`, `HighMemoryUsage`, `MemoryApproachingOOM` | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes` | cAdvisor; and `kube_pod_container_resource_limits` from kube-state-metrics |
-| `BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown` | `kube_endpoint_address_available` | kube-state-metrics |
+| `BackendEndpointsDown`, `FrontendEndpointsDown`, `PostgreSQLDown` (only with the in-cluster database) | `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready` | kube-state-metrics |
 | `MigrationJobFailed`, `BackupJobFailed`, `BackupVerifyFailed` | `kube_job_failed` | kube-state-metrics |
 | `BackupTooOld`, `BackupVerifyTooOld` (with the backup CronJobs; `monitoring.alerts.backupMaxAgeHours`, `backupVerifyMaxAgeHours`) | `kube_cronjob_status_last_successful_time`, `kube_cronjob_created` | kube-state-metrics |
 | `CertificateExpiringSoon`, `CertificateExpiryCritical` (off by default: `monitoring.alerts.certificateExpiry`) | `certmanager_certificate_expiration_timestamp_seconds` | cert-manager's metrics endpoint; the Certificate's namespace is read from `exported_namespace` (gmp: `monitoring.gmp.objectNamespaceLabel`) or `namespace`, so cert-manager's own ServiceMonitor or PodMonitoring works with or without `honorLabels` |
@@ -783,7 +783,7 @@ Without kube-state-metrics every rule above that names a `kube_*` series evaluat
 never fires. With the Prometheus Operator, kube-prometheus-stack installs kube-state-metrics and
 scrapes cAdvisor. With `gmp`, use GKE's kube-state-metrics package (the managed
 `--monitoring` components) for the `kube_*` series and managed collection's cAdvisor for the
-`container_*` ones; confirm the package exposes each series named above (an endpoint or job series
+`container_*` ones; confirm the package exposes each series named above (a Deployment, StatefulSet or job series
 may be missing), or deploy upstream kube-state-metrics for GMP to scrape.
 
 - **GKE Autopilot** runs the managed collector in `gke-gmp-system`: set
